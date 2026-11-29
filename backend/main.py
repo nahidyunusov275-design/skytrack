@@ -17,8 +17,8 @@ app.add_middleware(
 
 # ---------- CACHE ----------
 _cache = {}
-CACHE_TTL = 10            # ✅ frontend 10 saniyədə bir poll edir
-OPENSKY_CACHE_TTL = 60    # ✅ opensky limitini qoru
+CACHE_TTL = 10            # frontend 10 saniyədə bir poll edir
+OPENSKY_CACHE_TTL = 60    # opensky limitini qoru
 
 def get_cache(key, ttl=CACHE_TTL):
     if key in _cache:
@@ -40,8 +40,10 @@ AZ_AIRPORTS = {
     "ZTU": {"name": "Zaqatala",           "city": "Zaqatala", "lat": 41.5622, "lon": 46.6672},
 }
 
-AZ_CENTER = {"lat": 40.4093, "lon": 49.8671}
-RADIUS_NM = 250
+# ✅ DƏYİŞİKLİK: Mərkəz Bakıdan Azərbaycanın tam ortasına köçürüldü
+AZ_CENTER = {"lat": 40.3, "lon": 47.5} 
+# ✅ DƏYİŞİKLİK: Radius 250-dən 300-ə qaldırıldı (Bütün ölkəni əhatə edir)
+RADIUS_NM = 300 
 
 # ---------- HELPERS ----------
 def _get(p, *keys):
@@ -142,10 +144,9 @@ async def fetch_adsb_fi(client, lat, lon, radius_nm):
     return r.json().get("aircraft", []), "adsb.fi"
 
 async def fetch_opensky(client, lat, lon, radius_nm):
-    dlat = radius_nm / 60.0
-    dlon = radius_nm / (60.0 * math.cos(math.radians(lat)))
+    # ✅ DƏYİŞİKLİK: Opensky üçün bütün Azərbaycanı əhatə edən BBOX
     url = (f"https://opensky-network.org/api/states/all?"
-           f"lamin={lat-dlat}&lomin={lon-dlon}&lamax={lat+dlat}&lomax={lon+dlon}")
+           f"lamin=38.0&lomin=44.0&lamax=42.5&lomax=51.0")
     r = await client.get(url, timeout=15)
     r.raise_for_status()
     states = r.json().get("states") or []
@@ -184,7 +185,7 @@ async def fetch_planes(lat, lon, radius_nm):
         sources_used = []
 
         async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True) as client:
-            # ✅ adsb.lol və adsb.fi PARALEL
+            # adsb.lol və adsb.fi PARALEL
             tasks = [
                 fetch_adsb_lol(client, lat, lon, radius_nm),
                 fetch_adsb_fi(client, lat, lon, radius_nm),
@@ -203,7 +204,7 @@ async def fetch_planes(lat, lon, radius_nm):
                         if hex_id and hex_id not in all_planes:
                             all_planes[hex_id] = p
 
-            # ✅ opensky yalnız hər ikisi boşdursa (60 san keş)
+            # opensky yalnız hər ikisi boşdursa (60 san keş)
             if not all_planes:
                 opensky_cache_key = f"opensky:{lat}:{lon}:{radius_nm}"
                 opensky_cached = get_cache(opensky_cache_key, OPENSKY_CACHE_TTL)
