@@ -18,9 +18,9 @@ app.add_middleware(
 # ---------- CACHE ----------
 _cache = {}
 _route_cache = {}  # Marşrutlar üçün ayrıca keş
-CACHE_TTL = 10            
-OPENSKY_CACHE_TTL = 60    
-ROUTE_CACHE_TTL = 3600 # Marşrutlar 1 saat yadda saxlanılır
+CACHE_TTL = 10
+OPENSKY_CACHE_TTL = 60
+ROUTE_CACHE_TTL = 3600  # Marşrutlar 1 saat yadda saxlanılır
 
 def get_cache(key, ttl=CACHE_TTL):
     if key in _cache:
@@ -32,21 +32,45 @@ def get_cache(key, ttl=CACHE_TTL):
 def set_cache(key, data):
     _cache[key] = (data, time.time())
 
-# ---------- AZƏRBAYCAN HAVA LİMANLARI ----------
+# ---------- HAVA LİMANLARI (AZ + QONŞU ÖLKƏLƏR) ----------
+# Qeyd: adı tarixi olaraq AZ_AIRPORTS qalır, amma artıq qonşu limanları da əhatə edir.
 AZ_AIRPORTS = {
+    # ================= AZƏRBAYCAN =================
     "GYD": {"name": "Bakı Heydər Əliyev", "city": "Bakı",     "lat": 40.4675, "lon": 50.0467},
     "NAJ": {"name": "Naxçıvan",           "city": "Naxçıvan", "lat": 39.1888, "lon": 45.4584},
     "GAN": {"name": "Gəncə",              "city": "Gəncə",    "lat": 40.7377, "lon": 46.3176},
     "LLK": {"name": "Lənkəran",           "city": "Lənkəran", "lat": 38.7464, "lon": 48.8180},
     "GBB": {"name": "Qəbələ",             "city": "Qəbələ",   "lat": 40.8267, "lon": 47.7125},
     "ZTU": {"name": "Zaqatala",           "city": "Zaqatala", "lat": 41.5622, "lon": 46.6672},
+    "FZL": {"name": "Füzuli",             "city": "Füzuli",   "lat": 39.5942, "lon": 47.1967},
+
+    # ================= GÜRCÜSTAN =================
+    "TBS": {"name": "Tbilisi",            "city": "Tbilisi",  "lat": 41.6692, "lon": 44.9547},
+    "BUS": {"name": "Batumi",             "city": "Batumi",   "lat": 41.6103, "lon": 41.5997},
+    "KUT": {"name": "Kutaisi",            "city": "Kutaisi",  "lat": 42.1767, "lon": 42.4826},
+
+    # ================= ERMƏNİSTAN =================
+    "EVN": {"name": "İrəvan Zvartnots",   "city": "İrəvan",   "lat": 40.1473, "lon": 44.3959},
+
+    # ================= RUSİYA =================
+    "MCX": {"name": "Mahaçqala Uytash",   "city": "Mahaçqala","lat": 42.8168, "lon": 47.6523},
+
+    # ================= İRAN =================
+    "IKA": {"name": "Tehran İmam Xomeyni","city": "Tehran",   "lat": 35.4161, "lon": 51.1522},
+    "THR": {"name": "Tehran Mehrabad",    "city": "Tehran",   "lat": 35.6892, "lon": 51.3134},
+    "TBZ": {"name": "Təbriz",             "city": "Təbriz",   "lat": 38.1339, "lon": 46.2350},
+
+    # ================= TÜRKİYƏ =================
+    "ERZ": {"name": "Ərzurum",            "city": "Ərzurum",  "lat": 39.9565, "lon": 41.1702},
+    "VAN": {"name": "Van Ferit Melen",    "city": "Van",      "lat": 38.4682, "lon": 43.3323},
+    "KSY": {"name": "Kars Harakani",      "city": "Kars",     "lat": 40.5622, "lon": 43.1150},
+    "IGD": {"name": "Iğdır",              "city": "Iğdır",    "lat": 39.9767, "lon": 43.8664},
 }
 
-AZ_CENTER = {"lat": 40.3, "lon": 47.5} 
-RADIUS_NM = 300 
+AZ_CENTER = {"lat": 40.3, "lon": 47.5}
+RADIUS_NM = 300
 
 # ---------- HƏRBİ TƏYYARƏLƏRİN SİYAHISI ----------
-# ✅ DÜZƏLİŞ: Yalnız həqiqi hərbi kodlar (4B və C0-CF kimi mülki kodlar silindi)
 MILITARY_HEX_PREFIXES = ["AE", "43C", "3F", "E4", "AF"]
 MILITARY_CALLSIGNS = ["RCH", "SAM", "CFC", "IAM", "GAF", "RRR", "ASY", "BAF", "HAF", "PLF", "SVF", "TUAF", "AAC", "NATO"]
 
@@ -97,7 +121,7 @@ def bearing(lat1, lon1, lat2, lon2):
 async def fetch_flight_route(client, callsign):
     if not callsign:
         return None, None
-        
+
     cache_key = f"route:{callsign}"
     if cache_key in _route_cache:
         data, ts = _route_cache[cache_key]
@@ -122,21 +146,21 @@ async def fetch_flight_route(client, callsign):
 def find_target_airport(lat, lon, heading, alt):
     if not isinstance(heading, (int, float)) or alt > 15000:
         return None
-        
+
     best, best_score = None, float('inf')
     for code, ap in AZ_AIRPORTS.items():
         dist_km = haversine(lat, lon, ap["lat"], ap["lon"])
         dist_nm = dist_km / 1.852
-        
+
         if dist_nm > 100:
             continue
-            
+
         brg = bearing(lat, lon, ap["lat"], ap["lon"])
         diff = abs((heading - brg + 180) % 360 - 180)
-        
-        if diff > 90: 
+
+        if diff > 90:
             continue
-            
+
         score = dist_nm + diff * 0.5
         if score < best_score:
             best_score = score
@@ -299,7 +323,7 @@ async def planes_3d():
 async def planes_az(status: str = None):
     result = await fetch_planes(AZ_CENTER["lat"], AZ_CENTER["lon"], RADIUS_NM)
     enriched = []
-    
+
     # Bütün təyyarələrin marşrutlarını paralel olaraq çəkirik
     async with httpx.AsyncClient() as client:
         route_tasks = []
@@ -309,7 +333,7 @@ async def planes_az(status: str = None):
                 route_tasks.append(fetch_flight_route(client, callsign.strip()))
             else:
                 route_tasks.append(asyncio.sleep(0, result=(None, None)))
-        
+
         routes = await asyncio.gather(*route_tasks)
 
     for i, p in enumerate(result["planes"]):
@@ -346,7 +370,7 @@ async def planes_az(status: str = None):
             eta = calculate_eta(target["distance_nm"], speed)
 
         origin, destination = routes[i]
-        
+
         # ✅ Hərbi təyyarə yoxlaması
         mil_check = is_military_plane(p.get("hex"), callsign.strip())
 
@@ -368,7 +392,7 @@ async def planes_az(status: str = None):
             "distance_nm": target["distance_nm"] if target else None,
             "bearing_diff": target["bearing_diff"] if target else None,
             "eta_minutes": eta,
-            "is_military": mil_check, # ✅ Hərbi statusu JSON-a əlavə edildi
+            "is_military": mil_check,
         })
 
     order = {"landing": 0, "approach": 1, "descending": 2, "inbound": 3, "cruise": 4, "ground": 5}
