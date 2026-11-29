@@ -44,7 +44,9 @@ const STATUS_LABELS = {
 export default function App() {
   const [simMode, setSimMode] = useState(false);
   const [simTarget, setSimTarget] = useState(null);
-  const [militaryAlert, setMilitaryAlert] = useState(null); // ✅ YENİ: Xəbərdarlıq state-i
+  
+  // ✅ YENİ: Siqnalı itən hərbi təyyarələrin siyahısı
+  const [lostMilitaryPlanes, setLostMilitaryPlanes] = useState([]);
 
   const viewerRef = useRef(null);
   const viewerInstanceRef = useRef(null);
@@ -135,8 +137,21 @@ export default function App() {
         if (planesMapRef.current.size > 0) {
           planesMapRef.current.forEach((oldPlane, hex) => {
             if (oldPlane.is_military && !currentMilitary.has(hex)) {
-              setMilitaryAlert(`⚠️ DİQQƏT: ${oldPlane.callsign || oldPlane.hex} siqnalı itdi! (Sistem söndürüldü)`);
-              setTimeout(() => setMilitaryAlert(null), 6000); // 6 saniyə sonra silinir
+              // Əgər təyyarə artıq siyahıda yoxdursa, onu "itirilmişlər" siyahısına əlavə et
+              setLostMilitaryPlanes(prev => {
+                if (prev.some(p => p.hex === hex)) return prev; // Təkrar əlavə etmə
+                
+                const newLost = {
+                  hex: oldPlane.hex,
+                  callsign: oldPlane.callsign || oldPlane.hex,
+                  lat: oldPlane.lat,
+                  lon: oldPlane.lon,
+                  alt: oldPlane.alt,
+                  time: new Date().toLocaleTimeString()
+                };
+                // Yalnız son 5 təyyarəni saxla
+                return [newLost, ...prev].slice(0, 5);
+              });
             }
           });
         }
@@ -151,7 +166,7 @@ export default function App() {
           const headingRad = Cesium.Math.toRadians(plane.heading || 0);
           const altMeters = (typeof plane.alt === 'number' ? plane.alt : 10000) * FEET_TO_METERS;
           
-          // ✅ YENİ: Hərbi təyyarələr QIRMIZI rəngdə olacaq
+          // Hərbi təyyarələr QIRMIZI rəngdə olacaq
           const color = plane.is_military ? Cesium.Color.RED : (STATUS_COLORS[plane.status] || Cesium.Color.CYAN);
           
           const position = Cesium.Cartesian3.fromDegrees(plane.lon, plane.lat, altMeters);
@@ -183,7 +198,7 @@ export default function App() {
               label: {
                 text: plane.callsign || plane.hex,
                 font: '11px monospace',
-                fillColor: plane.is_military ? Cesium.Color.RED : Cesium.Color.WHITE, // Hərbi təyyarənin adı qırmızı
+                fillColor: plane.is_military ? Cesium.Color.RED : Cesium.Color.WHITE,
                 style: Cesium.LabelStyle.FILL_AND_OUTLINE,
                 outlineWidth: 2,
                 verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
@@ -278,38 +293,12 @@ export default function App() {
 
   return (
     <div className="app-container">
-      {/* ✅ YENİ: Hərbi təyyarə siqnal itəndə çıxan xəbərdarlıq qutusu */}
-      {militaryAlert && (
-        <div style={{ 
-          position: 'absolute', top: '80px', left: '50%', transform: 'translateX(-50%)', 
-          backgroundColor: '#cc0000', color: 'white', padding: '12px 24px', 
-          borderRadius: '8px', zIndex: 9999, fontWeight: 'bold', 
-          boxShadow: '0 4px 12px rgba(0,0,0,0.5)', border: '2px solid #ffcccc' 
-        }}>
-          {militaryAlert}
-        </div>
-      )}
-
       {!simTarget && (
         <div className="top-bar">
           <div className="hud">
             <h1>🌍 SkyTrack 3D</h1>
             <p>Real vaxt rejimində təyyarələr</p>
           </div>
-          
-          {/* Müəllim üçün gizlətdik
-          <div className="sim-toggle-container">
-            <span>Simulyator Rejimi</span>
-            <label className="switch">
-              <input 
-                type="checkbox" 
-                checked={simMode} 
-                onChange={(e) => setSimMode(e.target.checked)} 
-              />
-              <span className="slider round"></span>
-            </label>
-          </div>
-          */}
         </div>
       )}
 
@@ -320,6 +309,44 @@ export default function App() {
           <InboundPanel onPlaneClick={(plane) => { setSelectedPlane(plane); focusOnPlane(plane); }} />
           <LandedPanel />
           
+          {/* ✅ YENİ: Siqnal İtirən Hərbi Təyyarələr Paneli */}
+          {lostMilitaryPlanes.length > 0 && (
+            <div style={{
+              position: 'absolute',
+              bottom: '280px', // "Son Eniş Edənlər" panelinin yuxarısında
+              right: '20px',
+              width: '280px',
+              backgroundColor: 'rgba(30, 10, 10, 0.9)',
+              border: '1px solid #ff4d4d',
+              borderRadius: '8px',
+              padding: '12px',
+              zIndex: 1000,
+              boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
+              color: 'white',
+              fontFamily: 'sans-serif'
+            }}>
+              <h3 style={{ color: '#ff4d4d', margin: '0 0 10px 0', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                ⚠️ Siqnal İtirən Hərbi Təyyarələr
+              </h3>
+              <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: '12px' }}>
+                {lostMilitaryPlanes.map((plane, idx) => (
+                  <li key={idx} style={{ borderBottom: '1px solid #444', padding: '8px 0', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold' }}>
+                      <span>🎖️ {plane.callsign}</span>
+                      <span style={{ color: '#aaa', fontSize: '10px' }}>{plane.time}</span>
+                    </div>
+                    <div style={{ color: '#ccc', fontSize: '11px' }}>
+                      Son koordinat: {plane.lat?.toFixed(3)}, {plane.lon?.toFixed(3)}
+                    </div>
+                    <div style={{ color: '#ff4d4d', fontSize: '10px', fontStyle: 'italic' }}>
+                      Sistem söndürüldü / Siqnal itdi
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {selectedPlane && (
             <div className="info-panel">
               <button className="close-btn" onClick={() => setSelectedPlane(null)}>✕</button>
@@ -344,18 +371,6 @@ export default function App() {
                 <p><strong>ETA:</strong> {selectedPlane.eta_minutes} dəq</p>
               )}
               <p><strong>Koordinat:</strong> {selectedPlane.lat?.toFixed(3)}, {selectedPlane.lon?.toFixed(3)}</p>
-
-              {simMode && (
-                <button 
-                  className="control-plane-btn"
-                  onClick={() => {
-                    const target = selectedPlane.target_airport || 'ZTU';
-                    setSimTarget(target);
-                  }}
-                >
-                  ✈️ Bu təyyarəni idarə et
-                </button>
-              )}
             </div>
           )}
         </>
