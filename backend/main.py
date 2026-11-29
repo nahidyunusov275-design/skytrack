@@ -17,8 +17,10 @@ app.add_middleware(
 
 # ---------- CACHE ----------
 _cache = {}
+_route_cache = {}  # Marşrutlar üçün ayrıca keş
 CACHE_TTL = 10            
 OPENSKY_CACHE_TTL = 60    
+ROUTE_CACHE_TTL = 3600 # Marşrutlar 1 saat yadda saxlanılır
 
 def get_cache(key, ttl=CACHE_TTL):
     if key in _cache:
@@ -40,7 +42,6 @@ AZ_AIRPORTS = {
     "ZTU": {"name": "Zaqatala",           "city": "Zaqatala", "lat": 41.5622, "lon": 46.6672},
 }
 
-# Mərkəz Azərbaycanın tam ortası
 AZ_CENTER = {"lat": 40.3, "lon": 47.5} 
 RADIUS_NM = 300 
 
@@ -74,9 +75,33 @@ def bearing(lat1, lon1, lat2, lon2):
     y = math.cos(phi1)*math.sin(phi2) - math.sin(phi1)*math.cos(phi2)*math.cos(dlon)
     return (math.degrees(math.atan2(x, y)) + 360) % 360
 
-# ✅ DÜZƏLİŞ EDİLDİ: Hədəf təyini məntiqi
+# ✅ YENİ: ADSBdb API-dən real marşrutu tapırıq
+async def fetch_flight_route(client, callsign):
+    if not callsign:
+        return None, None
+        
+    cache_key = f"route:{callsign}"
+    if cache_key in _route_cache:
+        data, ts = _route_cache[cache_key]
+        if time.time() - ts < ROUTE_CACHE_TTL:
+            return data
+
+    try:
+        url = f"https://api.adsbdb.com/v0/callsign/{callsign}"
+        r = await client.get(url, timeout=5)
+        if r.status_code == 200:
+            data = r.json()
+            route = data.get("response", {}).get("flightroute", {})
+            origin = route.get("origin", {}).get("iata_code")
+            destination = route.get("destination", {}).get("iata_code")
+            result = (origin, destination)
+            _route_cache[cache_key] = (result, time.time())
+            return result
+    except Exception:
+        pass
+    return None, None
+
 def find_target_airport(lat, lon, heading, alt):
-    # Əgər təyyarə çox yüksəkdədirsə (tranzitdirsə), heç bir hədəf göstərmə
     if not isinstance(heading, (int, float)) or alt > 15000:
         return None
         
@@ -85,14 +110,12 @@ def find_target_airport(lat, lon, heading, alt):
         dist_km = haversine(lat, lon, ap["lat"], ap["lon"])
         dist_nm = dist_km / 1.852
         
-        # Yalnız 100 NM-dən yaxın olanlara bax
         if dist_nm > 100:
             continue
             
         brg = bearing(lat, lon, ap["lat"], ap["lon"])
         diff = abs((heading - brg + 180) % 360 - 180)
         
-        # Əgər təyyarə hava limanına tərəf uçmursa (90 dərəcədən çox fərq varsa), keç
         if diff > 90: 
             continue
             
@@ -202,7 +225,6 @@ async def fetch_planes(lat, lon, radius_nm):
 
             for r in results:
                 if isinstance(r, Exception):
-                    print(f"❌ adsb source failed: {r}")
                     continue
                 planes, source = r
                 if planes:
@@ -259,7 +281,20 @@ async def planes_3d():
 async def planes_az(status: str = None):
     result = await fetch_planes(AZ_CENTER["lat"], AZ_CENTER["lon"], RADIUS_NM)
     enriched = []
-    for p in result["planes"]:
+    
+    # ✅ YENİ: Bütün təyyarələrin marşrutlarını paralel olaraq çəkirik
+    async with httpx.AsyncClient() as client:
+        route_tasks = []
+        for p in result["planes"]:
+            callsign = _get(p, "callsign", "flight") or ""
+            if isinstance(callsign, str):
+                route_tasks.append(fetch_flight_route(client, callsign.strip()))
+            else:
+                route_tasks.append(asyncio.sleep(0, result=(None, None)))
+        
+        routes = await asyncio.gather(*route_tasks)
+
+    for i, p in enumerate(result["planes"]):
         lat = _num(_get(p, "lat"))
         lon = _num(_get(p, "lon"))
         if lat is None or lon is None:
@@ -282,7 +317,6 @@ async def planes_az(status: str = None):
         if speed > 700:
             speed = 0
 
-        # ✅ DÜZƏLİŞ EDİLDİ: alt (hündürlük) parametri də ötürülür
         target = find_target_airport(lat, lon, heading, alt)
         plane_status = classify_plane(alt, speed, target)
 
@@ -292,6 +326,8 @@ async def planes_az(status: str = None):
         eta = None
         if target and plane_status in ("landing", "approach", "descending", "inbound"):
             eta = calculate_eta(target["distance_nm"], speed)
+
+        origin, destination = routes[i]
 
         enriched.append({
             "hex": p.get("hex"),
@@ -303,6 +339,8 @@ async def planes_az(status: str = None):
             "heading": heading,
             "country": p.get("country", ""),
             "status": plane_status,
+            "origin": origin,
+            "destination": destination,
             "target_airport": target["code"] if target else None,
             "airport_name": target["name"] if target else None,
             "airport_city": target["city"] if target else None,

@@ -301,6 +301,12 @@ export default function App() {
               <p><strong>Sürət:</strong> {selectedPlane.speed ? Math.round(selectedPlane.speed) + ' kts' : '—'}</p>
               <p><strong>İstiqamət:</strong> {selectedPlane.heading != null ? Math.round(selectedPlane.heading) + '°' : '—'}</p>
               <p><strong>Status:</strong> {STATUS_LABELS[selectedPlane.status] || selectedPlane.status || '—'}</p>
+              
+              {/* ✅ YENİ: Real Marşrut */}
+              {selectedPlane.origin && selectedPlane.destination && (
+                <p><strong>Marşrut:</strong> {selectedPlane.origin} → {selectedPlane.destination}</p>
+              )}
+              
               {selectedPlane.target_airport && (
                 <p><strong>Hədəf:</strong> {selectedPlane.target_airport} ({selectedPlane.airport_city})</p>
               )}
