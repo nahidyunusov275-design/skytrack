@@ -17,8 +17,8 @@ app.add_middleware(
 
 # ---------- CACHE ----------
 _cache = {}
-CACHE_TTL = 10            # frontend 10 saniyədə bir poll edir
-OPENSKY_CACHE_TTL = 60    # opensky limitini qoru
+CACHE_TTL = 10            
+OPENSKY_CACHE_TTL = 60    
 
 def get_cache(key, ttl=CACHE_TTL):
     if key in _cache:
@@ -40,9 +40,8 @@ AZ_AIRPORTS = {
     "ZTU": {"name": "Zaqatala",           "city": "Zaqatala", "lat": 41.5622, "lon": 46.6672},
 }
 
-# ✅ DƏYİŞİKLİK: Mərkəz Bakıdan Azərbaycanın tam ortasına köçürüldü
+# Mərkəz Azərbaycanın tam ortası
 AZ_CENTER = {"lat": 40.3, "lon": 47.5} 
-# ✅ DƏYİŞİKLİK: Radius 250-dən 300-ə qaldırıldı (Bütün ölkəni əhatə edir)
 RADIUS_NM = 300 
 
 # ---------- HELPERS ----------
@@ -75,17 +74,28 @@ def bearing(lat1, lon1, lat2, lon2):
     y = math.cos(phi1)*math.sin(phi2) - math.sin(phi1)*math.cos(phi2)*math.cos(dlon)
     return (math.degrees(math.atan2(x, y)) + 360) % 360
 
-def find_target_airport(lat, lon, heading):
-    if not isinstance(heading, (int, float)):
+# ✅ DÜZƏLİŞ EDİLDİ: Hədəf təyini məntiqi
+def find_target_airport(lat, lon, heading, alt):
+    # Əgər təyyarə çox yüksəkdədirsə (tranzitdirsə), heç bir hədəf göstərmə
+    if not isinstance(heading, (int, float)) or alt > 15000:
         return None
+        
     best, best_score = None, float('inf')
     for code, ap in AZ_AIRPORTS.items():
         dist_km = haversine(lat, lon, ap["lat"], ap["lon"])
         dist_nm = dist_km / 1.852
+        
+        # Yalnız 100 NM-dən yaxın olanlara bax
+        if dist_nm > 100:
+            continue
+            
         brg = bearing(lat, lon, ap["lat"], ap["lon"])
         diff = abs((heading - brg + 180) % 360 - 180)
-        if diff > 100:
+        
+        # Əgər təyyarə hava limanına tərəf uçmursa (90 dərəcədən çox fərq varsa), keç
+        if diff > 90: 
             continue
+            
         score = dist_nm + diff * 0.5
         if score < best_score:
             best_score = score
@@ -144,7 +154,6 @@ async def fetch_adsb_fi(client, lat, lon, radius_nm):
     return r.json().get("aircraft", []), "adsb.fi"
 
 async def fetch_opensky(client, lat, lon, radius_nm):
-    # ✅ DƏYİŞİKLİK: Opensky üçün bütün Azərbaycanı əhatə edən BBOX
     url = (f"https://opensky-network.org/api/states/all?"
            f"lamin=38.0&lomin=44.0&lamax=42.5&lomax=51.0")
     r = await client.get(url, timeout=15)
@@ -185,7 +194,6 @@ async def fetch_planes(lat, lon, radius_nm):
         sources_used = []
 
         async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True) as client:
-            # adsb.lol və adsb.fi PARALEL
             tasks = [
                 fetch_adsb_lol(client, lat, lon, radius_nm),
                 fetch_adsb_fi(client, lat, lon, radius_nm),
@@ -204,7 +212,6 @@ async def fetch_planes(lat, lon, radius_nm):
                         if hex_id and hex_id not in all_planes:
                             all_planes[hex_id] = p
 
-            # opensky yalnız hər ikisi boşdursa (60 san keş)
             if not all_planes:
                 opensky_cache_key = f"opensky:{lat}:{lon}:{radius_nm}"
                 opensky_cached = get_cache(opensky_cache_key, OPENSKY_CACHE_TTL)
@@ -275,7 +282,8 @@ async def planes_az(status: str = None):
         if speed > 700:
             speed = 0
 
-        target = find_target_airport(lat, lon, heading)
+        # ✅ DÜZƏLİŞ EDİLDİ: alt (hündürlük) parametri də ötürülür
+        target = find_target_airport(lat, lon, heading, alt)
         plane_status = classify_plane(alt, speed, target)
 
         if status and plane_status != status:
