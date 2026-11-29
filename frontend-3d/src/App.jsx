@@ -207,7 +207,8 @@ export default function App() {
               },
             });
 
-            entitiesMapRef.current.set(plane.hex, { entity, positionProperty, trailEntity: null });
+            // ✅ DƏYİŞİKLİK 1: dropLineEntity: null əlavə edildi
+            entitiesMapRef.current.set(plane.hex, { entity, positionProperty, trailEntity: null, dropLineEntity: null });
           } else {
             entry.positionProperty.addSample(now, position);
             if (entry.entity.billboard) {
@@ -217,6 +218,8 @@ export default function App() {
           }
 
           const entry2 = entitiesMapRef.current.get(plane.hex);
+          
+          // Marşrut xətti (Trail)
           if (plane.target_airport && AZ_AIRPORTS[plane.target_airport]) {
             const target = AZ_AIRPORTS[plane.target_airport];
             if (entry2.trailEntity) {
@@ -246,12 +249,49 @@ export default function App() {
             viewer.entities.remove(entry2.trailEntity);
             entry2.trailEntity = null;
           }
+
+          // ✅ DƏYİŞİKLİK 2: Təyyarədən yerə şaquli xətt (Drop Line)
+          if (entry2.dropLineEntity) {
+            // Əgər varsa, sadəcə rəngini yenilə
+            entry2.dropLineEntity.polyline.material = new Cesium.PolylineDashMaterialProperty({
+              color: color.withAlpha(0.6),
+              dashLength: 10.0
+            });
+          } else {
+            // Əgər yoxdursa, yarat
+            const dropLineEntity = viewer.entities.add({
+              id: `dropline-${plane.hex}`,
+              polyline: {
+                positions: new Cesium.CallbackProperty(() => {
+                  const currentTime = viewer.clock.currentTime;
+                  const pos = entry2.positionProperty.getValue(currentTime);
+                  if (!pos) return [];
+                  
+                  // Təyyarənin hazırkı koordinatlarını tapırıq
+                  const cartographic = Cesium.Cartographic.fromCartesian(pos);
+                  // Yer səviyyəsində (alt=0) eyni koordinatı alırıq
+                  const groundPos = Cesium.Cartesian3.fromRadians(cartographic.longitude, cartographic.latitude, 0);
+                  
+                  return [pos, groundPos];
+                }, false),
+                width: 1.5,
+                material: new Cesium.PolylineDashMaterialProperty({
+                  color: color.withAlpha(0.6),
+                  dashLength: 10.0
+                }),
+                arcType: Cesium.ArcType.NONE // Düz xətt (əyri deyil)
+              }
+            });
+            entry2.dropLineEntity = dropLineEntity;
+          }
         });
 
         entitiesMapRef.current.forEach((entry, hex) => {
           if (!currentIds.has(hex)) {
             viewer.entities.remove(entry.entity);
             if (entry.trailEntity) viewer.entities.remove(entry.trailEntity);
+            // ✅ DƏYİŞİKLİK 3: Şaquli xətti də silirik
+            if (entry.dropLineEntity) viewer.entities.remove(entry.dropLineEntity);
             entitiesMapRef.current.delete(hex);
             planesMapRef.current.delete(hex);
           }
