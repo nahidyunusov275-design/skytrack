@@ -17,10 +17,10 @@ app.add_middleware(
 
 # ---------- CACHE ----------
 _cache = {}
-_route_cache = {}  # Marşrutlar üçün ayrıca keş
+_route_cache = {}
 CACHE_TTL = 10
 OPENSKY_CACHE_TTL = 60
-ROUTE_CACHE_TTL = 3600  # Marşrutlar 1 saat yadda saxlanılır
+ROUTE_CACHE_TTL = 3600
 
 def get_cache(key, ttl=CACHE_TTL):
     if key in _cache:
@@ -33,7 +33,6 @@ def set_cache(key, data):
     _cache[key] = (data, time.time())
 
 # ---------- HAVA LİMANLARI (AZ + QONŞU ÖLKƏLƏR) ----------
-# Qeyd: adı tarixi olaraq AZ_AIRPORTS qalır, amma artıq qonşu limanları da əhatə edir.
 AZ_AIRPORTS = {
     # ================= AZƏRBAYCAN =================
     "GYD": {"name": "Bakı Heydər Əliyev", "city": "Bakı",     "lat": 40.4675, "lon": 50.0467},
@@ -68,7 +67,8 @@ AZ_AIRPORTS = {
 }
 
 AZ_CENTER = {"lat": 40.3, "lon": 47.5}
-RADIUS_NM = 300
+# ✅ DƏYİŞİKLİK 1: Radius 300-dən 450-yə qaldırıldı
+RADIUS_NM = 450 
 
 # ---------- HƏRBİ TƏYYARƏLƏRİN SİYAHISI ----------
 MILITARY_HEX_PREFIXES = ["AE", "43C", "3F", "E4", "AF"]
@@ -117,7 +117,6 @@ def bearing(lat1, lon1, lat2, lon2):
     y = math.cos(phi1)*math.sin(phi2) - math.sin(phi1)*math.cos(phi2)*math.cos(dlon)
     return (math.degrees(math.atan2(x, y)) + 360) % 360
 
-# ✅ ADSBdb API-dən real marşrutu tapırıq
 async def fetch_flight_route(client, callsign):
     if not callsign:
         return None, None
@@ -218,9 +217,17 @@ async def fetch_adsb_fi(client, lat, lon, radius_nm):
     r.raise_for_status()
     return r.json().get("aircraft", []), "adsb.fi"
 
+# ✅ DƏYİŞİKLİK 2: Yeni API (airplanes.live) əlavə edildi
+async def fetch_airplanes_live(client, lat, lon, radius_nm):
+    url = f"https://api.airplanes.live/v2/point/{lat}/{lon}/{radius_nm}"
+    r = await client.get(url, timeout=8)
+    r.raise_for_status()
+    return r.json().get("ac", []), "airplanes.live"
+
 async def fetch_opensky(client, lat, lon, radius_nm):
+    # ✅ DƏYİŞİKLİK 3: Xəzərin şərqini və cənubunu əhatə etmək üçün koordinatlar genişləndirildi
     url = (f"https://opensky-network.org/api/states/all?"
-           f"lamin=38.0&lomin=44.0&lamax=42.5&lomax=51.0")
+           f"lamin=36.0&lomin=42.0&lamax=44.0&lomax=55.0")
     r = await client.get(url, timeout=15)
     r.raise_for_status()
     states = r.json().get("states") or []
@@ -259,9 +266,11 @@ async def fetch_planes(lat, lon, radius_nm):
         sources_used = []
 
         async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True) as client:
+            # ✅ Yeni API siyahıya əlavə edildi
             tasks = [
                 fetch_adsb_lol(client, lat, lon, radius_nm),
                 fetch_adsb_fi(client, lat, lon, radius_nm),
+                fetch_airplanes_live(client, lat, lon, radius_nm),
             ]
             results = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -324,7 +333,6 @@ async def planes_az(status: str = None):
     result = await fetch_planes(AZ_CENTER["lat"], AZ_CENTER["lon"], RADIUS_NM)
     enriched = []
 
-    # Bütün təyyarələrin marşrutlarını paralel olaraq çəkirik
     async with httpx.AsyncClient() as client:
         route_tasks = []
         for p in result["planes"]:
@@ -370,8 +378,6 @@ async def planes_az(status: str = None):
             eta = calculate_eta(target["distance_nm"], speed)
 
         origin, destination = routes[i]
-
-        # ✅ Hərbi təyyarə yoxlaması
         mil_check = is_military_plane(p.get("hex"), callsign.strip())
 
         enriched.append({
