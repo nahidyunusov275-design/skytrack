@@ -46,7 +46,8 @@ AZ_CENTER = {"lat": 40.3, "lon": 47.5}
 RADIUS_NM = 300 
 
 # ---------- HƏRBİ TƏYYARƏLƏRİN SİYAHISI ----------
-MILITARY_HEX_PREFIXES = ["AE", "43C", "3F", "E4", "4B", "C0", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "CA", "CB", "CC", "CD", "CE", "CF"]
+# ✅ DÜZƏLİŞ: Yalnız həqiqi hərbi kodlar (4B və C0-CF kimi mülki kodlar silindi)
+MILITARY_HEX_PREFIXES = ["AE", "43C", "3F", "E4", "AF"]
 MILITARY_CALLSIGNS = ["RCH", "SAM", "CFC", "IAM", "GAF", "RRR", "ASY", "BAF", "HAF", "PLF", "SVF", "TUAF", "AAC", "NATO"]
 
 def is_military_plane(hex_code, callsign):
