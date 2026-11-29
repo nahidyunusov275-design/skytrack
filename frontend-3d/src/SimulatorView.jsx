@@ -1,356 +1,248 @@
-import { useEffect, useRef, useState } from 'react';
-import * as Cesium from 'cesium';
-import 'cesium/Build/Cesium/Widgets/widgets.css';
-import { FlightPhysics } from './physics';
-import { AIRPORTS, distanceToAirportNM } from './airports';
-import './SimulatorView.css';
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
 
-Cesium.Ion.defaultAccessToken = import.meta.env.VITE_CESIUM_ION_TOKEN;
-
-const cloudSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">
-  <ellipse cx="50" cy="60" rx="40" ry="25" fill="white" opacity="0.85"/>
-  <ellipse cx="100" cy="50" rx="50" ry="30" fill="white" opacity="0.85"/>
-  <ellipse cx="150" cy="60" rx="40" ry="25" fill="white" opacity="0.85"/>
-  <ellipse cx="80" cy="70" rx="30" ry="20" fill="white" opacity="0.85"/>
-  <ellipse cx="130" cy="70" rx="30" ry="20" fill="white" opacity="0.85"/>
-</svg>`;
-
-const speak = (text) => {
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'az-AZ';
-    utterance.rate = 0.95;
-    window.speechSynthesis.speak(utterance);
-  }
-};
-
-export default function SimulatorView({ targetAirport = 'GYD', onExit }) {
-  const viewerRef = useRef(null);
-  const physicsRef = useRef(null);
-  const inputRef = useRef({ up: false, down: false, left: false, right: false, shift: false, ctrl: false });
-  const cameraModeRef = useRef('chase');
-  const statusRef = useRef('flying');
-  
-  const [hud, setHud] = useState({ speed: 200, alt: 3000, heading: 90, pitch: 0, roll: 0, throttle: 50 });
+const SimulatorView = ({ onExit }) => {
+  const mountRef = useRef(null);
   const [cameraMode, setCameraMode] = useState('chase');
-  const [status, setStatus] = useState('flying');
-  const [distance, setDistance] = useState(0);
-  const [warnings, setWarnings] = useState([]);
+  const [isNight, setIsNight] = useState(false);
+  
+  const [speed, setSpeed] = useState(0);
+  const [altitude, setAltitude] = useState(0);
 
-  const airport = AIRPORTS[targetAirport] || AIRPORTS.GYD;
+  const airplaneRef = useRef(null);
+  const keys = useRef({ w: false, a: false, s: false, d: false, arrowup: false, arrowdown: false });
+
+  const groundTextureUrl = '/images/airports/gbb_ground.jpg';
+  const terminalDayUrl = '/images/airports/gbb_terminal_day.png';
+  const terminalNightUrl = '/images/airports/gbb_terminal_night.png';
 
   useEffect(() => {
-    const cloudUrl = 'data:image/svg+xml;base64,' + btoa(cloudSvg);
-
-    const viewer = new Cesium.Viewer(viewerRef.current, {
-      animation: false,
-      timeline: false,
-      baseLayerPicker: false,
-      geocoder: false,
-      homeButton: false,
-      sceneModePicker: false,
-      navigationHelpButton: false,
-      fullscreenButton: false,
-      infoBox: false,
-      selectionIndicator: false,
-      terrain: Cesium.Terrain.fromWorldTerrain(),
-    });
-
-    Cesium.createOsmBuildingsAsync()
-      .then((buildings) => {
-        if (!viewer.isDestroyed()) viewer.scene.primitives.add(buildings);
-      })
-      .catch((e) => console.warn('OSM buildings failed:', e));
-
-    // Buludlar
-    for (let i = 0; i < 40; i++) {
-      const lat = 40.3 + Math.random() * 1.5;
-      const lon = 48.5 + Math.random() * 2.5;
-      const alt = 3000 + Math.random() * 6000;
-      viewer.entities.add({
-        id: `cloud-${i}`,
-        position: Cesium.Cartesian3.fromDegrees(lon, lat, alt),
-        billboard: {
-          image: cloudUrl,
-          width: 200 + Math.random() * 200,
-          height: 100 + Math.random() * 100,
-          color: Cesium.Color.WHITE.withAlpha(0.3 + Math.random() * 0.3),
-        },
-      });
-    }
-
-    // Hava limanı işıq dirəyi
-    viewer.entities.add({
-      id: 'airport-beacon',
-      position: Cesium.Cartesian3.fromDegrees(airport.lon, airport.lat, 5000),
-      cylinder: {
-        length: 10000,
-        topRadius: 100,
-        bottomRadius: 100,
-        material: Cesium.Color.LIME.withAlpha(0.5),
-        outline: true,
-        outlineColor: Cesium.Color.LIME,
-      },
-    });
-
-    // Uçuş Zolağı
-    const runway = airport.runways[0];
-    viewer.entities.add({
-      id: 'runway',
-      polygon: {
-        hierarchy: new Cesium.PolygonHierarchy(
-          Cesium.Cartesian3.fromDegreesArray([
-            runway.start.lon, runway.start.lat,
-            runway.end.lon, runway.end.lat,
-            runway.end.lon + 0.001, runway.end.lat + 0.001,
-            runway.start.lon + 0.001, runway.start.lat + 0.001,
-          ])
-        ),
-        material: Cesium.Color.GRAY.withAlpha(0.8),
-        classificationType: Cesium.ClassificationType.TERRAIN,
-      },
-    });
-
-    viewer.entities.add({
-      id: 'runway-marker',
-      position: Cesium.Cartesian3.fromDegrees(airport.lon, airport.lat, 0),
-      point: { pixelSize: 20, color: Cesium.Color.LIME, outlineColor: Cesium.Color.WHITE, outlineWidth: 3 },
-      label: {
-        text: `HƏDƏF: ${airport.code}`,
-        font: 'bold 20px monospace',
-        fillColor: Cesium.Color.LIME,
-        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-        outlineWidth: 4,
-        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-        pixelOffset: new Cesium.Cartesian2(0, -30),
-        distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 200000)
-      },
-    });
-
-    // Başlanğıc nöqtəsi
-    const startLat = airport.lat + 0.3;
-    const startLon = airport.lon - 0.3;
-    const dLon = airport.lon - startLon;
-    const dLat = airport.lat - startLat;
-    const bearing = (Math.atan2(dLon, dLat) * 180 / Math.PI + 360) % 360;
-
-    physicsRef.current = new FlightPhysics(startLat, startLon, 5000, bearing);
-
-    const planeEntity = viewer.entities.add({
-      id: 'player-plane',
-      name: 'Player',
-      position: Cesium.Cartesian3.fromDegrees(physicsRef.current.lon, physicsRef.current.lat, 5000 * 0.3048),
-      model: {
-        uri: 'https://raw.githubusercontent.com/CesiumGS/cesium/main/Apps/SampleData/models/CesiumAir/Cesium_Air.glb',
-        minimumPixelSize: 64,
-        maximumScale: 200,
-        scale: 1.0,
-      },
-    });
-
-    // ── HAVA LİMANINA GEDƏN XƏTT (Təmiz və Sadə) ──
-    viewer.entities.add({
-      id: 'flight-guide',
-      polyline: {
-        positions: new Cesium.CallbackProperty(() => {
-          const pos = planeEntity.position.getValue(viewer.clock.currentTime);
-          if (!pos) return [];
-          // Təyyarənin tam mərkəzindən hava limanına qədər
-          return [pos, Cesium.Cartesian3.fromDegrees(airport.lon, airport.lat, 0)];
-        }, false),
-        width: 5, // Qalın xətt
-        material: Cesium.Color.CYAN, // Parlaq mavi rəng (hər yerdə görünür)
-      },
-    });
-
-    viewer.trackedEntity = planeEntity;
-    viewer.trackedEntityOffset = new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-15), 150);
-
-    const onKeyDown = (e) => {
-      const input = inputRef.current;
-      if (e.key === 'ArrowUp') input.up = true;
-      if (e.key === 'ArrowDown') input.down = true;
-      if (e.key === 'ArrowLeft') input.left = true;
-      if (e.key === 'ArrowRight') input.right = true;
-      if (e.key === 'Shift') input.shift = true;
-      if (e.key === 'Control') input.ctrl = true;
-      if (e.key === 'c' || e.key === 'C') {
-        const next = cameraModeRef.current === 'chase' ? 'cockpit' : 'chase';
-        cameraModeRef.current = next;
-        setCameraMode(next);
+    const handleKeyDown = (e) => {
+      const key = e.key.toLowerCase();
+      if (keys.current.hasOwnProperty(key)) {
+        keys.current[key] = true;
+        if (key.startsWith('arrow')) e.preventDefault();
       }
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
     };
-    const onKeyUp = (e) => {
-      const input = inputRef.current;
-      if (e.key === 'ArrowUp') input.up = false;
-      if (e.key === 'ArrowDown') input.down = false;
-      if (e.key === 'ArrowLeft') input.left = false;
-      if (e.key === 'ArrowRight') input.right = false;
-      if (e.key === 'Shift') input.shift = false;
-      if (e.key === 'Control') input.ctrl = false;
+    const handleKeyUp = (e) => {
+      const key = e.key.toLowerCase();
+      if (keys.current.hasOwnProperty(key)) {
+        keys.current[key] = false;
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-
-    let lastTime = performance.now();
-    let lastHudUpdate = 0;
-    let rafId;
     
-    let hasWarnedTooHigh = false;
-    let hasWarnedTooFast = false;
-    let hasWarnedAway = false;
-    let initialDist = null;
-
-    const update = () => {
-      const now = performance.now();
-      const dt = Math.min((now - lastTime) / 1000, 0.1);
-      lastTime = now;
-
-      const physics = physicsRef.current;
-      physics.update(dt, inputRef.current);
-
-      const pos = Cesium.Cartesian3.fromDegrees(physics.lon, physics.lat, physics.alt * 0.3048);
-      planeEntity.position = pos;
-
-      const hpr = new Cesium.HeadingPitchRoll(
-        Cesium.Math.toRadians(physics.heading),
-        Cesium.Math.toRadians(physics.pitch),
-        Cesium.Math.toRadians(physics.roll)
-      );
-      planeEntity.orientation = Cesium.Transforms.headingPitchRollQuaternion(pos, hpr);
-
-      if (cameraModeRef.current === 'cockpit') {
-        planeEntity.show = false;
-        if (viewer.trackedEntity) viewer.trackedEntity = undefined;
-        viewer.camera.setView({
-          destination: pos,
-          orientation: {
-            heading: Cesium.Math.toRadians(physics.heading),
-            pitch: Cesium.Math.toRadians(physics.pitch - 5), // Bir az aşağı baxır ki, xətt görünsün
-            roll: Cesium.Math.toRadians(physics.roll),
-          },
-        });
-      } else {
-        planeEntity.show = true;
-        if (viewer.trackedEntity !== planeEntity) {
-          viewer.trackedEntity = planeEntity;
-          viewer.trackedEntityOffset = new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-15), 150);
-        }
-      }
-
-      const distNM = distanceToAirportNM(physics.lat, physics.lon, airport);
-      if (initialDist === null) initialDist = distNM;
-
-      if (now - lastHudUpdate > 100) {
-        setDistance(Math.round(distNM));
-        setHud({
-          speed: Math.round(physics.speed),
-          alt: Math.round(physics.alt),
-          heading: Math.round(physics.heading),
-          pitch: Math.round(physics.pitch),
-          roll: Math.round(physics.roll),
-          throttle: Math.round(physics.throttle * 100),
-        });
-        lastHudUpdate = now;
-      }
-
-      if (distNM > initialDist + 3 && !hasWarnedAway) {
-        speak("Diqqət! Təyinat hava limanından uzaqlaşırsınız. Geri qayıdın!");
-        setWarnings(w => [...w, "Uzaqlaşırsınız! Geri qayıdın!"]);
-        hasWarnedAway = true;
-        setTimeout(() => { hasWarnedAway = false; }, 10000); 
-      }
-
-      if (distNM < 10 && distNM > 2) {
-        if (physics.alt > 5000 && !hasWarnedTooHigh) {
-          speak("Diqqət! Hündürlük çoxdur. Aşağı enin.");
-          setWarnings(w => [...w, "Hündürlük çoxdur!"]);
-          hasWarnedTooHigh = true;
-        }
-        if (physics.speed > 250 && !hasWarnedTooFast) {
-          speak("Diqqət! Sürət çoxdur. Sürəti azaldın.");
-          setWarnings(w => [...w, "Sürət çoxdur!"]);
-          hasWarnedTooFast = true;
-        }
-      }
-
-      if (distNM < 1 && physics.alt < 50) {
-        if (physics.speed > 180) {
-          physics.crashed = true;
-          speak("Qəza! Çox sürətli eniş etdiniz.");
-        } else if (physics.speed < 50) {
-          physics.crashed = true;
-          speak("Qəza! Təyyarə dayandı.");
-        } else {
-          physics.landed = true;
-          speak(`Təbriklər! Uğurlu eniş etdiniz. Xoş gəldiniz, ${airport.city}!`);
-        }
-      }
-
-      if (physics.crashed && statusRef.current !== 'crashed') {
-        statusRef.current = 'crashed';
-        setStatus('crashed');
-      } else if (physics.landed && statusRef.current !== 'landed') {
-        statusRef.current = 'landed';
-        setStatus('landed');
-      }
-
-      rafId = requestAnimationFrame(update);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
     };
-    rafId = requestAnimationFrame(update);
+  }, []);
+
+  useEffect(() => {
+    if (!mountRef.current) return;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87CEEB); 
+    scene.fog = new THREE.Fog(0x87CEEB, 1000, 3000); 
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 10000);
+    
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true; 
+    mountRef.current.appendChild(renderer.domElement);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+    dirLight.position.set(100, 200, 100);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // YER
+    const textureLoader = new THREE.TextureLoader();
+    const groundTexture = textureLoader.load(groundTextureUrl);
+    const groundGeometry = new THREE.PlaneGeometry(4000, 2250); 
+    const groundMaterial = new THREE.MeshStandardMaterial({ map: groundTexture });
+    const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+    ground.rotation.x = -Math.PI / 2; 
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // TERMINAL BİNASI
+    const terminalMaterial = new THREE.SpriteMaterial({ 
+      map: textureLoader.load(isNight ? terminalNightUrl : terminalDayUrl),
+      transparent: true
+    });
+    const terminalSprite = new THREE.Sprite(terminalMaterial);
+    terminalSprite.scale.set(200, 100, 1); 
+    terminalSprite.position.set(0, 30, -300); 
+    scene.add(terminalSprite);
+
+    // İŞIQ DİRƏYİ
+    const poleGeo = new THREE.CylinderGeometry(1, 1, 100, 8);
+    const poleMat = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+    const pole = new THREE.Mesh(poleGeo, poleMat);
+    pole.position.set(0, 50, -300);
+    scene.add(pole);
+
+    // HAVA LİMANINA GEDƏN XƏTT
+    const lineMaterial = new THREE.LineBasicMaterial({ color: 0xff0000 });
+    const linePoints = [new THREE.Vector3(0, 20, 0), new THREE.Vector3(0, 50, -300)];
+    const lineGeometry = new THREE.BufferGeometry().setFromPoints(linePoints);
+    const airportLine = new THREE.Line(lineGeometry, lineMaterial);
+    scene.add(airportLine);
+
+    // TƏYYARƏ
+    const airplaneGroup = new THREE.Group();
+    
+    const bodyGeo = new THREE.CylinderGeometry(1.5, 1.5, 15, 32);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
+    body.rotation.x = Math.PI / 2;
+    body.castShadow = true;
+    airplaneGroup.add(body);
+
+    const wingGeo = new THREE.BoxGeometry(20, 0.3, 3);
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0xdddddd });
+    const wings = new THREE.Mesh(wingGeo, wingMat);
+    wings.castShadow = true;
+    airplaneGroup.add(wings);
+
+    const tailGeo = new THREE.BoxGeometry(0.3, 4, 3);
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0xdddddd });
+    const tail = new THREE.Mesh(tailGeo, tailMat);
+    tail.position.set(0, 2, 6);
+    tail.castShadow = true;
+    airplaneGroup.add(tail);
+
+    airplaneGroup.position.set(0, 20, 0);
+    scene.add(airplaneGroup);
+    airplaneRef.current = airplaneGroup;
+
+    let animationFrameId;
+    let currentSpeed = 5; // Başlanğıc sürəti (avtomatik uçur)
+    let currentPitch = 0;
+    let currentRoll = 0;
+
+    const animate = () => {
+      animationFrameId = requestAnimationFrame(animate);
+
+      if (airplaneRef.current) {
+        const plane = airplaneRef.current;
+
+        // İdarəetmə
+        if (keys.current.w) currentPitch += 0.02;
+        if (keys.current.s) currentPitch -= 0.02;
+        if (keys.current.a) currentRoll += 0.03;
+        if (keys.current.d) currentRoll -= 0.03;
+        
+        // Pitch məhdudiyyəti (90 dərəcədən çox olmasın)
+        currentPitch = Math.max(-Math.PI / 2, Math.min(currentPitch, Math.PI / 2));
+        
+        // Roll avtomatik düzəlmə
+        currentRoll *= 0.95;
+
+        // Sürət
+        if (keys.current.arrowup) currentSpeed += 0.5;
+        if (keys.current.arrowdown) currentSpeed -= 0.5;
+        currentSpeed = Math.max(0, Math.min(currentSpeed, 30));
+
+        // Təyyarənin fırlanması
+        plane.rotation.set(currentPitch, 0, currentRoll);
+        
+        // İrəli hərəkət vektoru
+        const forward = new THREE.Vector3(0, 0, -1);
+        forward.applyQuaternion(plane.quaternion);
+        plane.position.addScaledVector(forward, currentSpeed * 0.5);
+
+        // Yerə dəymə məhdudiyyəti
+        if (plane.position.y < 5) {
+          plane.position.y = 5;
+          currentPitch = 0;
+        }
+
+        // HUD yeniləmə
+        setSpeed(Math.round(currentSpeed * 10));
+        setAltitude(Math.round(plane.position.y));
+
+        // Hava limanına gedən xətti yenilə
+        const positions = airportLine.geometry.attributes.position.array;
+        positions[0] = plane.position.x;
+        positions[1] = plane.position.y;
+        positions[2] = plane.position.z;
+        airportLine.geometry.attributes.position.needsUpdate = true;
+
+        // Kamera
+        if (cameraMode === 'chase') {
+          const camOffset = new THREE.Vector3(0, 10, 30);
+          camOffset.applyQuaternion(plane.quaternion);
+          camera.position.copy(plane.position).add(camOffset);
+          camera.lookAt(plane.position);
+        } else {
+          const camOffset = new THREE.Vector3(0, 2, -5);
+          camOffset.applyQuaternion(plane.quaternion);
+          camera.position.copy(plane.position).add(camOffset);
+          const lookAtOffset = new THREE.Vector3(0, 2, -100);
+          lookAtOffset.applyQuaternion(plane.quaternion);
+          camera.lookAt(plane.position.clone().add(lookAtOffset));
+        }
+      }
+
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    const handleResize = () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+    window.addEventListener('resize', handleResize);
 
     return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      if (!viewer.isDestroyed()) viewer.destroy();
+      cancelAnimationFrame(animationFrameId);
+      window.removeEventListener('resize', handleResize);
+      if (mountRef.current && renderer.domElement) {
+        mountRef.current.removeChild(renderer.domElement);
+      }
     };
-  }, [airport]); 
+  }, [cameraMode, isNight]);
 
   return (
-    <div className="sim-container">
-      <div ref={viewerRef} className="cesium-container" />
-
-      <button className="exit-sim-btn" onClick={onExit}>✕ Çıxış</button>
-
-      <div className="sim-hud">
-        <div className="hud-row"><span>SPEED</span><span>{hud.speed} kt</span></div>
-        <div className="hud-row"><span>ALT</span><span>{hud.alt.toLocaleString()} ft</span></div>
-        <div className="hud-row"><span>HDG</span><span>{hud.heading}°</span></div>
-        <div className="hud-row"><span>DIST</span><span>{distance} NM</span></div>
-        <div className="hud-row"><span>TARGET</span><span>{airport.code}</span></div>
+    <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 9999, backgroundColor: '#87CEEB' }}>
+      
+      {/* HUD - Sürət və Hündürlük */}
+      <div style={{ position: 'absolute', bottom: 20, left: 20, zIndex: 10, color: 'white', backgroundColor: 'rgba(0,0,0,0.6)', padding: '15px 25px', borderRadius: '8px', fontFamily: 'monospace', border: '1px solid #00ff00' }}>
+        <div style={{ fontSize: '20px', marginBottom: '5px' }}>Sürət: <span style={{ color: '#00ff00' }}>{speed} kts</span></div>
+        <div style={{ fontSize: '20px' }}>Hündürlük: <span style={{ color: '#00ffff' }}>{altitude} ft</span></div>
       </div>
 
-      <div className="sim-camera-mode">
-        Camera: {cameraMode === 'chase' ? 'Chase' : 'Cockpit'} [C]
+      {/* İdarəetmə Qaydaları */}
+      <div style={{ position: 'absolute', bottom: 20, right: 20, zIndex: 10, color: 'white', backgroundColor: 'rgba(0,0,0,0.6)', padding: '15px', borderRadius: '8px', fontFamily: 'sans-serif', fontSize: '14px' }}>
+        <div style={{ fontWeight: 'bold', marginBottom: '10px', color: '#ffcc00' }}>İdarəetmə:</div>
+        <div><b>W / S</b> - Burnu qaldır / Aşağı sal</div>
+        <div><b>A / D</b> - Sağa / Sola dön</div>
+        <div><b>↑ / ↓</b> - Sürəti artır / Azalt</div>
       </div>
 
-      <div className="sim-controls">
-        ↑↓ Pitch · ←→ Roll · Shift Throttle+ · Ctrl Throttle− · C Camera
+      <div style={{ position: 'absolute', top: 20, left: 20, zIndex: 10 }}>
+        <button onClick={onExit} style={{ padding: '10px 20px', backgroundColor: '#ff4d4d', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold' }}>
+          ❌ Simulyatordan Çıx
+        </button>
       </div>
 
-      {warnings.length > 0 && (
-        <div className="sim-warnings">
-          {warnings.map((w, i) => <div key={i} className="warning-item">{w}</div>)}
-        </div>
-      )}
-
-      {status === 'crashed' && (
-        <div className="sim-status crashed">
-          <h1>💥 CRASHED</h1>
-          <p>Eniş uğursuz oldu.</p>
-          <button onClick={() => window.location.reload()}>Yenidən başla</button>
-        </div>
-      )}
-      {status === 'landed' && (
-        <div className="sim-status landed">
-          <h1>✅ LANDED</h1>
-          <p>Xoş gəldiniz, {airport.city}!</p>
-          <button onClick={() => window.location.reload()}>Yenidən başla</button>
-        </div>
-      )}
+      <div style={{ position: 'absolute', top: 20, right: 20, zIndex: 10, display: 'flex', gap: '10px' }}>
+        <button onClick={() => setCameraMode('chase')} style={{ padding: '10px', cursor: 'pointer' }}>Chase</button>
+        <button onClick={() => setCameraMode('cockpit')} style={{ padding: '10px', cursor: 'pointer' }}>Kokpit</button>
+        <button onClick={() => setIsNight(!isNight)} style={{ padding: '10px', cursor: 'pointer' }}>{isNight ? 'Gündüz' : 'Gecə'}</button>
+      </div>
+      
+      <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
     </div>
   );
-}
+};
+
+export default SimulatorView;

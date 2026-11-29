@@ -43,7 +43,7 @@ const STATUS_LABELS = {
 
 export default function App() {
   const [simMode, setSimMode] = useState(false);
-  const [simTarget, setSimTarget] = useState(null); // Simulyator açılanda hədəf hava limanı
+  const [simTarget, setSimTarget] = useState(null);
 
   const viewerRef = useRef(null);
   const viewerInstanceRef = useRef(null);
@@ -64,7 +64,6 @@ export default function App() {
   };
 
   useEffect(() => {
-    // Xəritə həmişə yüklənir (simMode-dan asılı olmayaraq)
     const viewer = new Cesium.Viewer(viewerRef.current, {
       animation: false,
       timeline: false,
@@ -263,70 +262,72 @@ export default function App() {
 
   return (
     <div className="app-container">
-      {/* HEADER - Yuxarı Panel və ON/OFF Düyməsi */}
-      <div className="top-bar">
-        <div className="hud">
-          <h1>🌍 SkyTrack 3D</h1>
-          <p>Real vaxt rejimində təyyarələr</p>
-        </div>
-        
-        <div className="sim-toggle-container">
-          <span>Simulyator Rejimi</span>
-          <label className="switch">
-            <input 
-              type="checkbox" 
-              checked={simMode} 
-              onChange={(e) => setSimMode(e.target.checked)} 
-            />
-            <span className="slider round"></span>
-          </label>
-        </div>
-      </div>
-
-      {/* Xəritə həmişə görünür */}
-      <div ref={viewerRef} className="cesium-container" />
-      
-      <InboundPanel onPlaneClick={(plane) => { setSelectedPlane(plane); focusOnPlane(plane); }} />
-      <LandedPanel />
-      
-      {/* Təyyarə məlumat paneli */}
-      {selectedPlane && (
-        <div className="info-panel">
-          <button className="close-btn" onClick={() => setSelectedPlane(null)}>✕</button>
-          <h2>✈️ {selectedPlane.callsign || selectedPlane.hex}</h2>
-          <p><strong>Ölkə:</strong> {selectedPlane.country || '—'}</p>
-          <p><strong>Hündürlük:</strong> {selectedPlane.alt ? Math.round(selectedPlane.alt).toLocaleString() + ' ft' : '—'}</p>
-          <p><strong>Sürət:</strong> {selectedPlane.speed ? Math.round(selectedPlane.speed) + ' kts' : '—'}</p>
-          <p><strong>İstiqamət:</strong> {selectedPlane.heading != null ? Math.round(selectedPlane.heading) + '°' : '—'}</p>
-          <p><strong>Status:</strong> {STATUS_LABELS[selectedPlane.status] || selectedPlane.status || '—'}</p>
-          {selectedPlane.target_airport && (
-            <p><strong>Hədəf:</strong> {selectedPlane.target_airport} ({selectedPlane.airport_city})</p>
-          )}
-          {selectedPlane.distance_nm != null && (
-            <p><strong>Məsafə:</strong> {selectedPlane.distance_nm} NM</p>
-          )}
-          {selectedPlane.eta_minutes != null && (
-            <p><strong>ETA:</strong> {selectedPlane.eta_minutes} dəq</p>
-          )}
-          <p><strong>Koordinat:</strong> {selectedPlane.lat?.toFixed(3)}, {selectedPlane.lon?.toFixed(3)}</p>
-
-          {/* Simulyator Rejimi aktivdirsə, "İdarə et" düyməsi görünür */}
-          {simMode && (
-            <button 
-              className="control-plane-btn"
-              onClick={() => {
-                // Təyyarənin hədəfi varsa onu götür, yoxdursa Zaqatala (ZTU) default olsun
-                const target = selectedPlane.target_airport || 'ZTU';
-                setSimTarget(target);
-              }}
-            >
-              ✈️ Bu təyyarəni idarə et
-            </button>
-          )}
+      {!simTarget && (
+        <div className="top-bar">
+          <div className="hud">
+            <h1>🌍 SkyTrack 3D</h1>
+            <p>Real vaxt rejimində təyyarələr</p>
+          </div>
+          
+          {/* Müəllim üçün gizlətdik
+          <div className="sim-toggle-container">
+            <span>Simulyator Rejimi</span>
+            <label className="switch">
+              <input 
+                type="checkbox" 
+                checked={simMode} 
+                onChange={(e) => setSimMode(e.target.checked)} 
+              />
+              <span className="slider round"></span>
+            </label>
+          </div>
+          */}
         </div>
       )}
 
-      {/* SİMULYATOR PƏNCƏRƏSİ (Xəritənin üzərinə açılır) */}
+      <div ref={viewerRef} className="cesium-container" />
+      
+      {!simTarget && (
+        <>
+          <InboundPanel onPlaneClick={(plane) => { setSelectedPlane(plane); focusOnPlane(plane); }} />
+          <LandedPanel />
+          
+          {selectedPlane && (
+            <div className="info-panel">
+              <button className="close-btn" onClick={() => setSelectedPlane(null)}>✕</button>
+              <h2>✈️ {selectedPlane.callsign || selectedPlane.hex}</h2>
+              <p><strong>Ölkə:</strong> {selectedPlane.country || '—'}</p>
+              <p><strong>Hündürlük:</strong> {selectedPlane.alt ? Math.round(selectedPlane.alt).toLocaleString() + ' ft' : '—'}</p>
+              <p><strong>Sürət:</strong> {selectedPlane.speed ? Math.round(selectedPlane.speed) + ' kts' : '—'}</p>
+              <p><strong>İstiqamət:</strong> {selectedPlane.heading != null ? Math.round(selectedPlane.heading) + '°' : '—'}</p>
+              <p><strong>Status:</strong> {STATUS_LABELS[selectedPlane.status] || selectedPlane.status || '—'}</p>
+              {selectedPlane.target_airport && (
+                <p><strong>Hədəf:</strong> {selectedPlane.target_airport} ({selectedPlane.airport_city})</p>
+              )}
+              {selectedPlane.distance_nm != null && (
+                <p><strong>Məsafə:</strong> {selectedPlane.distance_nm} NM</p>
+              )}
+              {selectedPlane.eta_minutes != null && (
+                <p><strong>ETA:</strong> {selectedPlane.eta_minutes} dəq</p>
+              )}
+              <p><strong>Koordinat:</strong> {selectedPlane.lat?.toFixed(3)}, {selectedPlane.lon?.toFixed(3)}</p>
+
+              {simMode && (
+                <button 
+                  className="control-plane-btn"
+                  onClick={() => {
+                    const target = selectedPlane.target_airport || 'ZTU';
+                    setSimTarget(target);
+                  }}
+                >
+                  ✈️ Bu təyyarəni idarə et
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
       {simTarget && (
         <div className="simulator-overlay">
           <SimulatorView 
