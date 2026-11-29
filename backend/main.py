@@ -45,6 +45,23 @@ AZ_AIRPORTS = {
 AZ_CENTER = {"lat": 40.3, "lon": 47.5} 
 RADIUS_NM = 300 
 
+# ---------- HƏRBİ TƏYYARƏLƏRİN SİYAHISI ----------
+MILITARY_HEX_PREFIXES = ["AE", "43C", "3F", "E4", "4B", "C0", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "CA", "CB", "CC", "CD", "CE", "CF"]
+MILITARY_CALLSIGNS = ["RCH", "SAM", "CFC", "IAM", "GAF", "RRR", "ASY", "BAF", "HAF", "PLF", "SVF", "TUAF", "AAC", "NATO"]
+
+def is_military_plane(hex_code, callsign):
+    if hex_code:
+        hex_upper = hex_code.upper()
+        for prefix in MILITARY_HEX_PREFIXES:
+            if hex_upper.startswith(prefix):
+                return True
+    if callsign:
+        callsign_upper = callsign.upper()
+        for mil_cs in MILITARY_CALLSIGNS:
+            if callsign_upper.startswith(mil_cs):
+                return True
+    return False
+
 # ---------- HELPERS ----------
 def _get(p, *keys):
     for k in keys:
@@ -75,7 +92,7 @@ def bearing(lat1, lon1, lat2, lon2):
     y = math.cos(phi1)*math.sin(phi2) - math.sin(phi1)*math.cos(phi2)*math.cos(dlon)
     return (math.degrees(math.atan2(x, y)) + 360) % 360
 
-# ✅ YENİ: ADSBdb API-dən real marşrutu tapırıq
+# ✅ ADSBdb API-dən real marşrutu tapırıq
 async def fetch_flight_route(client, callsign):
     if not callsign:
         return None, None
@@ -282,7 +299,7 @@ async def planes_az(status: str = None):
     result = await fetch_planes(AZ_CENTER["lat"], AZ_CENTER["lon"], RADIUS_NM)
     enriched = []
     
-    # ✅ YENİ: Bütün təyyarələrin marşrutlarını paralel olaraq çəkirik
+    # Bütün təyyarələrin marşrutlarını paralel olaraq çəkirik
     async with httpx.AsyncClient() as client:
         route_tasks = []
         for p in result["planes"]:
@@ -328,6 +345,9 @@ async def planes_az(status: str = None):
             eta = calculate_eta(target["distance_nm"], speed)
 
         origin, destination = routes[i]
+        
+        # ✅ Hərbi təyyarə yoxlaması
+        mil_check = is_military_plane(p.get("hex"), callsign.strip())
 
         enriched.append({
             "hex": p.get("hex"),
@@ -347,6 +367,7 @@ async def planes_az(status: str = None):
             "distance_nm": target["distance_nm"] if target else None,
             "bearing_diff": target["bearing_diff"] if target else None,
             "eta_minutes": eta,
+            "is_military": mil_check, # ✅ Hərbi statusu JSON-a əlavə edildi
         })
 
     order = {"landing": 0, "approach": 1, "descending": 2, "inbound": 3, "cruise": 4, "ground": 5}

@@ -44,6 +44,7 @@ const STATUS_LABELS = {
 export default function App() {
   const [simMode, setSimMode] = useState(false);
   const [simTarget, setSimTarget] = useState(null);
+  const [militaryAlert, setMilitaryAlert] = useState(null); // ✅ YENİ: Xəbərdarlıq state-i
 
   const viewerRef = useRef(null);
   const viewerInstanceRef = useRef(null);
@@ -128,6 +129,18 @@ export default function App() {
         const currentIds = new Set();
         const now = Cesium.JulianDate.now();
 
+        // ✅ YENİ: Hərbi təyyarələrin siqnal itməsini yoxlayırıq
+        const currentMilitary = new Set(data.planes.filter(p => p.is_military).map(p => p.hex));
+        
+        if (planesMapRef.current.size > 0) {
+          planesMapRef.current.forEach((oldPlane, hex) => {
+            if (oldPlane.is_military && !currentMilitary.has(hex)) {
+              setMilitaryAlert(`⚠️ DİQQƏT: ${oldPlane.callsign || oldPlane.hex} siqnalı itdi! (Sistem söndürüldü)`);
+              setTimeout(() => setMilitaryAlert(null), 6000); // 6 saniyə sonra silinir
+            }
+          });
+        }
+
         data.planes.forEach((plane) => {
           if (!plane.hex || typeof plane.lat !== 'number' || typeof plane.lon !== 'number') return;
           if (!isFinite(plane.lat) || !isFinite(plane.lon)) return;
@@ -137,7 +150,10 @@ export default function App() {
 
           const headingRad = Cesium.Math.toRadians(plane.heading || 0);
           const altMeters = (typeof plane.alt === 'number' ? plane.alt : 10000) * FEET_TO_METERS;
-          const color = STATUS_COLORS[plane.status] || Cesium.Color.CYAN;
+          
+          // ✅ YENİ: Hərbi təyyarələr QIRMIZI rəngdə olacaq
+          const color = plane.is_military ? Cesium.Color.RED : (STATUS_COLORS[plane.status] || Cesium.Color.CYAN);
+          
           const position = Cesium.Cartesian3.fromDegrees(plane.lon, plane.lat, altMeters);
 
           let entry = entitiesMapRef.current.get(plane.hex);
@@ -167,7 +183,7 @@ export default function App() {
               label: {
                 text: plane.callsign || plane.hex,
                 font: '11px monospace',
-                fillColor: Cesium.Color.WHITE,
+                fillColor: plane.is_military ? Cesium.Color.RED : Cesium.Color.WHITE, // Hərbi təyyarənin adı qırmızı
                 style: Cesium.LabelStyle.FILL_AND_OUTLINE,
                 outlineWidth: 2,
                 verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
@@ -262,6 +278,18 @@ export default function App() {
 
   return (
     <div className="app-container">
+      {/* ✅ YENİ: Hərbi təyyarə siqnal itəndə çıxan xəbərdarlıq qutusu */}
+      {militaryAlert && (
+        <div style={{ 
+          position: 'absolute', top: '80px', left: '50%', transform: 'translateX(-50%)', 
+          backgroundColor: '#cc0000', color: 'white', padding: '12px 24px', 
+          borderRadius: '8px', zIndex: 9999, fontWeight: 'bold', 
+          boxShadow: '0 4px 12px rgba(0,0,0,0.5)', border: '2px solid #ffcccc' 
+        }}>
+          {militaryAlert}
+        </div>
+      )}
+
       {!simTarget && (
         <div className="top-bar">
           <div className="hud">
@@ -295,14 +323,13 @@ export default function App() {
           {selectedPlane && (
             <div className="info-panel">
               <button className="close-btn" onClick={() => setSelectedPlane(null)}>✕</button>
-              <h2>✈️ {selectedPlane.callsign || selectedPlane.hex}</h2>
+              <h2>✈️ {selectedPlane.callsign || selectedPlane.hex} {selectedPlane.is_military && '🎖️'}</h2>
               <p><strong>Ölkə:</strong> {selectedPlane.country || '—'}</p>
               <p><strong>Hündürlük:</strong> {selectedPlane.alt ? Math.round(selectedPlane.alt).toLocaleString() + ' ft' : '—'}</p>
               <p><strong>Sürət:</strong> {selectedPlane.speed ? Math.round(selectedPlane.speed) + ' kts' : '—'}</p>
               <p><strong>İstiqamət:</strong> {selectedPlane.heading != null ? Math.round(selectedPlane.heading) + '°' : '—'}</p>
               <p><strong>Status:</strong> {STATUS_LABELS[selectedPlane.status] || selectedPlane.status || '—'}</p>
               
-              {/* ✅ YENİ: Real Marşrut */}
               {selectedPlane.origin && selectedPlane.destination && (
                 <p><strong>Marşrut:</strong> {selectedPlane.origin} → {selectedPlane.destination}</p>
               )}
