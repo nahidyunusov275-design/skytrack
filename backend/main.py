@@ -35,56 +35,56 @@ def set_cache(key, data):
 # ---------- HAVA LİMANLARI ----------
 AZ_AIRPORTS = {
     # AZƏRBAYCAN
-    "GYD": {"name": "Bakı Heydər Əliyev", "city": "Bakı",     "lat": 40.4675, "lon": 50.0467},
-    "NAJ": {"name": "Naxçıvan",           "city": "Naxçıvan", "lat": 39.1888, "lon": 45.4584},
-    "GAN": {"name": "Gəncə",              "city": "Gəncə",    "lat": 40.7377, "lon": 46.3176},
-    "LLK": {"name": "Lənkəran",           "city": "Lənkəran", "lat": 38.7464, "lon": 48.8180},
-    "GBB": {"name": "Qəbələ",             "city": "Qəbələ",   "lat": 40.8267, "lon": 47.7125},
-    "ZTU": {"name": "Zaqatala",           "city": "Zaqatala", "lat": 41.5622, "lon": 46.6672},
-    "FZL": {"name": "Füzuli",             "city": "Füzuli",   "lat": 39.5942, "lon": 47.1967},
+    "GYD": {"name": "Bakı Heydər Əliyev", "city": "Bakı",      "lat": 40.4675, "lon": 50.0467},
+    "NAJ": {"name": "Naxçıvan",           "city": "Naxçıvan",  "lat": 39.1888, "lon": 45.4584},
+    "GAN": {"name": "Gəncə",              "city": "Gəncə",     "lat": 40.7377, "lon": 46.3176},
+    "LLK": {"name": "Lənkəran",           "city": "Lənkəran",  "lat": 38.7464, "lon": 48.8180},
+    "GBB": {"name": "Qəbələ",             "city": "Qəbələ",    "lat": 40.8267, "lon": 47.7125},
+    "ZTU": {"name": "Zaqatala",           "city": "Zaqatala",  "lat": 41.5622, "lon": 46.6672},
+    "FZL": {"name": "Füzuli",             "city": "Füzuli",    "lat": 39.5942, "lon": 47.1967},
     # GÜRCÜSTAN
-    "TBS": {"name": "Tbilisi",            "city": "Tbilisi",  "lat": 41.6692, "lon": 44.9547},
-    "BUS": {"name": "Batumi",             "city": "Batumi",   "lat": 41.6103, "lon": 41.5997},
-    "KUT": {"name": "Kutaisi",            "city": "Kutaisi",  "lat": 42.1767, "lon": 42.4826},
+    "TBS": {"name": "Tbilisi",            "city": "Tbilisi",   "lat": 41.6692, "lon": 44.9547},
+    "BUS": {"name": "Batumi",             "city": "Batumi",    "lat": 41.6103, "lon": 41.5997},
+    "KUT": {"name": "Kutaisi",            "city": "Kutaisi",   "lat": 42.1767, "lon": 42.4826},
     # ERMƏNİSTAN
-    "EVN": {"name": "İrəvan Zvartnots",   "city": "İrəvan",   "lat": 40.1473, "lon": 44.3959},
+    "EVN": {"name": "İrəvan Zvartnots",   "city": "İrəvan",    "lat": 40.1473, "lon": 44.3959},
     # RUSİYA
-    "MCX": {"name": "Mahaçqala Uytash",   "city": "Mahaçqala","lat": 42.8168, "lon": 47.6523},
-    "AER": {"name": "Soçi Adler",         "city": "Soçi",     "lat": 43.4499, "lon": 39.9566},
-    "KRR": {"name": "Krasnodar",          "city": "Krasnodar","lat": 45.0347, "lon": 39.1706},
-    "STW": {"name": "Stavropol",          "city": "Stavropol","lat": 45.1092, "lon": 42.1128},
-    "ROV": {"name": "Rostov-on-Don",      "city": "Rostov",   "lat": 47.2582, "lon": 39.8181},
-    "VOG": {"name": "Volgograd",          "city": "Volgograd","lat": 48.7825, "lon": 44.3456},
-    "ASF": {"name": "Astrakhan",          "city": "Astrakhan","lat": 46.2833, "lon": 48.0063},
+    "MCX": {"name": "Mahaçqala Uytash",   "city": "Mahaçqala", "lat": 42.8168, "lon": 47.6523},
+    "AER": {"name": "Soçi Adler",         "city": "Soçi",      "lat": 43.4499, "lon": 39.9566},
+    "KRR": {"name": "Krasnodar",          "city": "Krasnodar", "lat": 45.0347, "lon": 39.1706},
+    "STW": {"name": "Stavropol",          "city": "Stavropol", "lat": 45.1092, "lon": 42.1128},
+    "ROV": {"name": "Rostov-on-Don",      "city": "Rostov",    "lat": 47.2582, "lon": 39.8181},
+    "VOG": {"name": "Volgograd",          "city": "Volgograd", "lat": 48.7825, "lon": 44.3456},
+    "ASF": {"name": "Astrakhan",          "city": "Astrakhan", "lat": 46.2833, "lon": 48.0063},
     # İRAN
-    "IKA": {"name": "Tehran İmam Xomeyni","city": "Tehran",   "lat": 35.4161, "lon": 51.1522},
-    "THR": {"name": "Tehran Mehrabad",    "city": "Tehran",   "lat": 35.6892, "lon": 51.3134},
-    "TBZ": {"name": "Təbriz",             "city": "Təbriz",   "lat": 38.1339, "lon": 46.2350},
-    "ADU": {"name": "Ərdəbil",            "city": "Ərdəbil",  "lat": 38.3257, "lon": 48.4243},
-    "RAS": {"name": "Rəşt",               "city": "Rəşt",     "lat": 37.3233, "lon": 49.6178},
+    "IKA": {"name": "Tehran İmam Xomeyni","city": "Tehran",    "lat": 35.4161, "lon": 51.1522},
+    "THR": {"name": "Tehran Mehrabad",    "city": "Tehran",    "lat": 35.6892, "lon": 51.3134},
+    "TBZ": {"name": "Təbriz",             "city": "Təbriz",    "lat": 38.1339, "lon": 46.2350},
+    "ADU": {"name": "Ərdəbil",            "city": "Ərdəbil",   "lat": 38.3257, "lon": 48.4243},
+    "RAS": {"name": "Rəşt",               "city": "Rəşt",      "lat": 37.3233, "lon": 49.6178},
     # TÜRKİYƏ
-    "ERZ": {"name": "Ərzurum",            "city": "Ərzurum",  "lat": 39.9565, "lon": 41.1702},
-    "VAN": {"name": "Van Ferit Melen",    "city": "Van",      "lat": 38.4682, "lon": 43.3323},
-    "KSY": {"name": "Kars Harakani",      "city": "Kars",     "lat": 40.5622, "lon": 43.1150},
-    "IGD": {"name": "Iğdır",              "city": "Iğdır",    "lat": 39.9767, "lon": 43.8664},
-    "TZX": {"name": "Trabzon",            "city": "Trabzon",  "lat": 40.9950, "lon": 39.7897},
-    "ESB": {"name": "Ankara Esenboğa",    "city": "Ankara",   "lat": 40.1281, "lon": 32.9951},
-    "ASR": {"name": "Kayseri",            "city": "Kayseri",  "lat": 38.7704, "lon": 35.4954},
-    "SZF": {"name": "Samsun",             "city": "Samsun",   "lat": 41.2545, "lon": 36.5671},
+    "ERZ": {"name": "Ərzurum",            "city": "Ərzurum",   "lat": 39.9565, "lon": 41.1702},
+    "VAN": {"name": "Van Ferit Melen",    "city": "Van",       "lat": 38.4682, "lon": 43.3323},
+    "KSY": {"name": "Kars Harakani",      "city": "Kars",      "lat": 40.5622, "lon": 43.1150},
+    "IGD": {"name": "Iğdır",              "city": "Iğdır",     "lat": 39.9767, "lon": 43.8664},
+    "TZX": {"name": "Trabzon",            "city": "Trabzon",   "lat": 40.9950, "lon": 39.7897},
+    "ESB": {"name": "Ankara Esenboğa",    "city": "Ankara",    "lat": 40.1281, "lon": 32.9951},
+    "ASR": {"name": "Kayseri",            "city": "Kayseri",   "lat": 38.7704, "lon": 35.4954},
+    "SZF": {"name": "Samsun",             "city": "Samsun",    "lat": 41.2545, "lon": 36.5671},
     # TÜRKMƏNİSTAN
-    "ASB": {"name": "Aşqabad",            "city": "Aşqabad",  "lat": 37.9868, "lon": 58.3610},
+    "ASB": {"name": "Aşqabad",            "city": "Aşqabad",   "lat": 37.9868, "lon": 58.3610},
     "KRW": {"name": "Türkmənbaşı",        "city": "Türkmənbaşı","lat": 40.0633, "lon": 53.0072},
     # QAZAXISTAN
-    "SCO": {"name": "Aktau",              "city": "Aktau",    "lat": 43.8601, "lon": 51.0919},
-    "GUW": {"name": "Atırau",             "city": "Atırau",   "lat": 47.1219, "lon": 51.8214},
+    "SCO": {"name": "Aktau",              "city": "Aktau",     "lat": 43.8601, "lon": 51.0919},
+    "GUW": {"name": "Atırau",             "city": "Atırau",    "lat": 47.1219, "lon": 51.8214},
     # İRAQ
-    "BGW": {"name": "Bağdad",             "city": "Bağdad",   "lat": 33.2625, "lon": 44.2346},
-    "EBL": {"name": "Ərbil",              "city": "Ərbil",    "lat": 36.2376, "lon": 43.9632},
+    "BGW": {"name": "Bağdad",             "city": "Bağdad",    "lat": 33.2625, "lon": 44.2346},
+    "EBL": {"name": "Ərbil",              "city": "Ərbil",     "lat": 36.2376, "lon": 43.9632},
 }
 
 AZ_CENTER = {"lat": 40.3, "lon": 47.5}
 
-# ---------- ÇOXNÖQTƏLİ SORĞU ----------
+# ---------- ÇOXNÖQTƏLİ SORĞU (700 NM radius üçün) ----------
 QUERY_RADIUS_NM = 250
 QUERY_POINTS = [
     (40.3, 47.5),   # Mərkəz (Bakı)
@@ -249,7 +249,6 @@ async def fetch_airplanes_live(client, lat, lon, radius_nm):
     return r.json().get("ac", []), "airplanes.live"
 
 async def fetch_opensky(client, lat, lon, radius_nm):
-    # 4 kvadrantda sorğu (700 NM radius üçün)
     quadrants = [
         (40.3, 47.5, 52.0, 62.8),  # NE
         (40.3, 32.2, 52.0, 47.5),  # NW
@@ -299,7 +298,6 @@ async def fetch_planes(lat, lon, radius_nm):
         sources_used = []
 
         async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True) as client:
-            # 5 nöqtə × 3 API = 15 paralel sorğu
             tasks = []
             for (qlat, qlon) in QUERY_POINTS:
                 tasks.append(fetch_adsb_lol(client, qlat, qlon, QUERY_RADIUS_NM))
@@ -319,7 +317,6 @@ async def fetch_planes(lat, lon, radius_nm):
                         if hex_id and hex_id not in all_planes:
                             all_planes[hex_id] = p
 
-            # OpenSky fallback (yalnız hamısı uğursuz olsa)
             if not all_planes:
                 opensky_cache_key = f"opensky:{lat}:{lon}:{radius_nm}"
                 opensky_cached = get_cache(opensky_cache_key, OPENSKY_CACHE_TTL)
@@ -340,7 +337,7 @@ async def fetch_planes(lat, lon, radius_nm):
                                 if hex_id and hex_id not in all_planes:
                                     all_planes[hex_id] = p
                     except Exception as e:
-                        print(f"❌ opensky failed: {e}")
+                        print(f"opensky failed: {e}")
 
         merged_planes = list(all_planes.values())
         result = {
@@ -351,7 +348,7 @@ async def fetch_planes(lat, lon, radius_nm):
         set_cache(cache_key, result)
         return result
     except Exception as e:
-        print(f"❌❌❌ fetch_planes CRASH: {e}")
+        print(f"fetch_planes CRASH: {e}")
         return {"source": "error", "count": 0, "planes": []}
 
 # ---------- ENDPOINTS ----------
@@ -359,7 +356,6 @@ async def fetch_planes(lat, lon, radius_nm):
 def root():
     return {"status": "ok", "service": "SkyTrack 3D", "version": "2.9"}
 
-@app.get("/api/planes
 @app.get("/api/planes-3d")
 async def planes_3d():
     return await fetch_planes(AZ_CENTER["lat"], AZ_CENTER["lon"], RADIUS_NM)
@@ -451,4 +447,3 @@ async def planes_az(status: str = None):
         "landing_count": sum(1 for p in enriched if p["status"] in ("landing", "approach")),
         "planes": enriched,
     }
-         
