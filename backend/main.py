@@ -67,7 +67,13 @@ AZ_AIRPORTS = {
 }
 
 AZ_CENTER = {"lat": 40.3, "lon": 47.5}
-# ✅ DƏYİŞİKLİK 1: Radius 300-dən 450-yə qaldırıldı
+
+# ---------- SORĞU NÖQTƏLƏRİ (2 nöqtə: Qərb və Şərq) ----------
+QUERY_RADIUS_NM = 250
+QUERY_POINTS = [
+    (40.3, 46.5),   # Qərb — Naxçıvan, Ermənistan, Gəncə, Tbilisi
+    (40.3, 49.5),   # Şərq — Bakı, Xəzər, Lənkəran, Türkmənbaşı
+]
 RADIUS_NM = 450 
 
 # ---------- HƏRBİ TƏYYARƏLƏRİN SİYAHISI ----------
@@ -202,7 +208,7 @@ def calculate_eta(distance_nm, groundspeed_kts):
 # ---------- API FALLBACK ----------
 HEADERS = {
     "Accept": "application/json",
-    "User-Agent": "SkyTrack3D/2.8 (https://skytrack-3d-iota.vercel.app)",
+    "User-Agent": "SkyTrack3D/3.0 (https://skytrack-3d-iota.vercel.app)",
 }
 
 async def fetch_adsb_lol(client, lat, lon, radius_nm):
@@ -217,7 +223,6 @@ async def fetch_adsb_fi(client, lat, lon, radius_nm):
     r.raise_for_status()
     return r.json().get("aircraft", []), "adsb.fi"
 
-# ✅ DƏYİŞİKLİK 2: Yeni API (airplanes.live) əlavə edildi
 async def fetch_airplanes_live(client, lat, lon, radius_nm):
     url = f"https://api.airplanes.live/v2/point/{lat}/{lon}/{radius_nm}"
     r = await client.get(url, timeout=8)
@@ -225,7 +230,6 @@ async def fetch_airplanes_live(client, lat, lon, radius_nm):
     return r.json().get("ac", []), "airplanes.live"
 
 async def fetch_opensky(client, lat, lon, radius_nm):
-    # ✅ DƏYİŞİKLİK 3: Xəzərin şərqini və cənubunu əhatə etmək üçün koordinatlar genişləndirildi
     url = (f"https://opensky-network.org/api/states/all?"
            f"lamin=36.0&lomin=42.0&lamax=44.0&lomax=55.0")
     r = await client.get(url, timeout=15)
@@ -266,12 +270,13 @@ async def fetch_planes(lat, lon, radius_nm):
         sources_used = []
 
         async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True) as client:
-            # ✅ Yeni API siyahıya əlavə edildi
-            tasks = [
-                fetch_adsb_lol(client, lat, lon, radius_nm),
-                fetch_adsb_fi(client, lat, lon, radius_nm),
-                fetch_airplanes_live(client, lat, lon, radius_nm),
-            ]
+            tasks = []
+            # 2 nöqtə × 3 API = 6 paralel sorğu
+            for (qlat, qlon) in QUERY_POINTS:
+                tasks.append(fetch_adsb_lol(client, qlat, qlon, QUERY_RADIUS_NM))
+                tasks.append(fetch_adsb_fi(client, qlat, qlon, QUERY_RADIUS_NM))
+                tasks.append(fetch_airplanes_live(client, qlat, qlon, QUERY_RADIUS_NM))
+
             results = await asyncio.gather(*tasks, return_exceptions=True)
 
             for r in results:
@@ -282,8 +287,17 @@ async def fetch_planes(lat, lon, radius_nm):
                     sources_used.append(f"{source}({len(planes)})")
                     for p in planes:
                         hex_id = p.get("hex")
-                        if hex_id and hex_id not in all_planes:
+                        if not hex_id:
+                            continue
+                        existing = all_planes.get(hex_id)
+                        if existing is None:
                             all_planes[hex_id] = p
+                        else:
+                            # Əgər yeni gələnin koordinatı varsa, köhnəni əvəz et
+                            new_has_pos = isinstance(p.get("lat"), (int, float)) and isinstance(p.get("lon"), (int, float))
+                            old_has_pos = isinstance(existing.get("lat"), (int, float)) and isinstance(existing.get("lon"), (int, float))
+                            if new_has_pos and not old_has_pos:
+                                all_planes[hex_id] = p
 
             if not all_planes:
                 opensky_cache_key = f"opensky:{lat}:{lon}:{radius_nm}"
@@ -322,14 +336,14 @@ async def fetch_planes(lat, lon, radius_nm):
 # ---------- ENDPOINTS ----------
 @app.get("/")
 def root():
-    return {"status": "ok", "service": "SkyTrack 3D", "version": "2.8"}
+    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.0"}
 
 @app.get("/api/planes-3d")
 async def planes_3d():
     return await fetch_planes(AZ_CENTER["lat"], AZ_CENTER["lon"], RADIUS_NM)
 
 @app.get("/api/planes-az")
-async def planes_az(status: str = None):
+async def planes_az(status: str = None, military_only: bool = False):
     result = await fetch_planes(AZ_CENTER["lat"], AZ_CENTER["lon"], RADIUS_NM)
     enriched = []
 
@@ -379,6 +393,9 @@ async def planes_az(status: str = None):
 
         origin, destination = routes[i]
         mil_check = is_military_plane(p.get("hex"), callsign.strip())
+
+        if military_only and not mil_check:
+            continue
 
         enriched.append({
             "hex": p.get("hex"),
