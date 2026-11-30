@@ -15,11 +15,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ---------- CACHE ----------
+# ---------- CACHE (ZIREHLI SİSTEM) ----------
 _cache = {}
 _route_cache = {}
-CACHE_TTL = 10
-OPENSKY_CACHE_TTL = 60
+CACHE_TTL = 60          # 60 saniyə (API-yə yükü azaltmaq üçün)
+STALE_CACHE_TTL = 3600  # 1 saat (API çöksə belə, son məlumatı saxla)
 ROUTE_CACHE_TTL = 3600
 
 def get_cache(key, ttl=CACHE_TTL):
@@ -29,12 +29,19 @@ def get_cache(key, ttl=CACHE_TTL):
             return data
     return None
 
+def get_stale_cache(key):
+    # Əgər API blok olsa, köhnə məlumatı qaytarır (sayt boş qalmasın)
+    if key in _cache:
+        data, ts = _cache[key]
+        if time.time() - ts < STALE_CACHE_TTL:
+            return data
+    return None
+
 def set_cache(key, data):
     _cache[key] = (data, time.time())
 
-# ---------- HAVA LİMANLARI (AZ + QONŞU ÖLKƏLƏR) ----------
+# ---------- HAVA LİMANLARI ----------
 AZ_AIRPORTS = {
-    # ================= AZƏRBAYCAN =================
     "GYD": {"name": "Bakı Heydər Əliyev", "city": "Bakı",     "lat": 40.4675, "lon": 50.0467},
     "NAJ": {"name": "Naxçıvan",           "city": "Naxçıvan", "lat": 39.1888, "lon": 45.4584},
     "GAN": {"name": "Gəncə",              "city": "Gəncə",    "lat": 40.7377, "lon": 46.3176},
@@ -42,41 +49,15 @@ AZ_AIRPORTS = {
     "GBB": {"name": "Qəbələ",             "city": "Qəbələ",   "lat": 40.8267, "lon": 47.7125},
     "ZTU": {"name": "Zaqatala",           "city": "Zaqatala", "lat": 41.5622, "lon": 46.6672},
     "FZL": {"name": "Füzuli",             "city": "Füzuli",   "lat": 39.5942, "lon": 47.1967},
-
-    # ================= GÜRCÜSTAN =================
     "TBS": {"name": "Tbilisi",            "city": "Tbilisi",  "lat": 41.6692, "lon": 44.9547},
-    "BUS": {"name": "Batumi",             "city": "Batumi",   "lat": 41.6103, "lon": 41.5997},
-    "KUT": {"name": "Kutaisi",            "city": "Kutaisi",  "lat": 42.1767, "lon": 42.4826},
-
-    # ================= ERMƏNİSTAN =================
     "EVN": {"name": "İrəvan Zvartnots",   "city": "İrəvan",   "lat": 40.1473, "lon": 44.3959},
-
-    # ================= RUSİYA =================
     "MCX": {"name": "Mahaçqala Uytash",   "city": "Mahaçqala","lat": 42.8168, "lon": 47.6523},
-
-    # ================= İRAN =================
-    "IKA": {"name": "Tehran İmam Xomeyni","city": "Tehran",   "lat": 35.4161, "lon": 51.1522},
-    "THR": {"name": "Tehran Mehrabad",    "city": "Tehran",   "lat": 35.6892, "lon": 51.3134},
-    "TBZ": {"name": "Təbriz",             "city": "Təbriz",   "lat": 38.1339, "lon": 46.2350},
-
-    # ================= TÜRKİYƏ =================
-    "ERZ": {"name": "Ərzurum",            "city": "Ərzurum",  "lat": 39.9565, "lon": 41.1702},
-    "VAN": {"name": "Van Ferit Melen",    "city": "Van",      "lat": 38.4682, "lon": 43.3323},
-    "KSY": {"name": "Kars Harakani",      "city": "Kars",     "lat": 40.5622, "lon": 43.1150},
-    "IGD": {"name": "Iğdır",              "city": "Iğdır",    "lat": 39.9767, "lon": 43.8664},
 }
 
 AZ_CENTER = {"lat": 40.3, "lon": 47.5}
+RADIUS_NM = 300  # 300 NM (AZ + Ermənistan + Gürcüstan)
 
-# ---------- SORĞU NÖQTƏLƏRİ (2 nöqtə: Qərb və Şərq) ----------
-QUERY_RADIUS_NM = 250
-QUERY_POINTS = [
-    (40.3, 46.5),   # Qərb — Naxçıvan, Ermənistan, Gəncə, Tbilisi
-    (40.3, 49.5),   # Şərq — Bakı, Xəzər, Lənkəran, Türkmənbaşı
-]
-RADIUS_NM = 450 
-
-# ---------- HƏRBİ TƏYYARƏLƏRİN SİYAHISI ----------
+# ---------- HƏRBİ TƏYYARƏLƏR ----------
 MILITARY_HEX_PREFIXES = ["AE", "43C", "3F", "E4", "AF"]
 MILITARY_CALLSIGNS = ["RCH", "SAM", "CFC", "IAM", "GAF", "RRR", "ASY", "BAF", "HAF", "PLF", "SVF", "TUAF", "AAC", "NATO"]
 
@@ -126,13 +107,11 @@ def bearing(lat1, lon1, lat2, lon2):
 async def fetch_flight_route(client, callsign):
     if not callsign:
         return None, None
-
     cache_key = f"route:{callsign}"
     if cache_key in _route_cache:
         data, ts = _route_cache[cache_key]
         if time.time() - ts < ROUTE_CACHE_TTL:
             return data
-
     try:
         url = f"https://api.adsbdb.com/v0/callsign/{callsign}"
         r = await client.get(url, timeout=5)
@@ -151,53 +130,36 @@ async def fetch_flight_route(client, callsign):
 def find_target_airport(lat, lon, heading, alt):
     if not isinstance(heading, (int, float)) or alt > 15000:
         return None
-
     best, best_score = None, float('inf')
     for code, ap in AZ_AIRPORTS.items():
         dist_km = haversine(lat, lon, ap["lat"], ap["lon"])
         dist_nm = dist_km / 1.852
-
         if dist_nm > 100:
             continue
-
         brg = bearing(lat, lon, ap["lat"], ap["lon"])
         diff = abs((heading - brg + 180) % 360 - 180)
-
         if diff > 90:
             continue
-
         score = dist_nm + diff * 0.5
         if score < best_score:
             best_score = score
             best = {
-                "code": code,
-                "name": ap["name"],
-                "city": ap["city"],
-                "distance_nm": round(dist_nm, 1),
-                "bearing_diff": round(diff, 1),
+                "code": code, "name": ap["name"], "city": ap["city"],
+                "distance_nm": round(dist_nm, 1), "bearing_diff": round(diff, 1),
             }
     return best
 
 def classify_plane(alt, speed, target):
-    if not isinstance(alt, (int, float)):
-        alt = 0
-    if not isinstance(speed, (int, float)):
-        speed = 0
-
-    if alt < 500 and speed < 50:
-        return "ground"
-    if target is None:
-        return "cruise"
+    if not isinstance(alt, (int, float)): alt = 0
+    if not isinstance(speed, (int, float)): speed = 0
+    if alt < 500 and speed < 50: return "ground"
+    if target is None: return "cruise"
     dist = target["distance_nm"]
     diff = target["bearing_diff"]
-    if alt < 10000 and diff < 60 and dist < 30:
-        return "landing"
-    if alt < 20000 and diff < 90 and dist < 100:
-        return "approach"
-    if alt < 30000 and diff < 60 and dist < 150:
-        return "descending"
-    if diff < 30 and dist < 200:
-        return "inbound"
+    if alt < 10000 and diff < 60 and dist < 30: return "landing"
+    if alt < 20000 and diff < 90 and dist < 100: return "approach"
+    if alt < 30000 and diff < 60 and dist < 150: return "descending"
+    if diff < 30 and dist < 200: return "inbound"
     return "cruise"
 
 def calculate_eta(distance_nm, groundspeed_kts):
@@ -205,139 +167,61 @@ def calculate_eta(distance_nm, groundspeed_kts):
         return None
     return round((distance_nm / groundspeed_kts) * 60, 1)
 
-# ---------- API FALLBACK ----------
+# ---------- API (YALNIZ ADSB.LOL) ----------
 HEADERS = {
     "Accept": "application/json",
-    "User-Agent": "SkyTrack3D/3.1 (https://skytrack-3d-iota.vercel.app)",
+    "User-Agent": "SkyTrack3D/3.5 (https://skytrack-3d-iota.vercel.app)",
 }
 
 async def fetch_adsb_lol(client, lat, lon, radius_nm):
     url = f"https://api.adsb.lol/v2/point/{lat}/{lon}/{radius_nm}"
-    r = await client.get(url, timeout=8)
+    r = await client.get(url, timeout=10)
     r.raise_for_status()
     return r.json().get("ac", []), "adsb.lol"
 
-async def fetch_adsb_fi(client, lat, lon, radius_nm):
-    url = f"https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{radius_nm}"
-    r = await client.get(url, timeout=8)
-    r.raise_for_status()
-    return r.json().get("aircraft", []), "adsb.fi"
-
-# ✅ YENİ: airplanes.live əvəzinə adsb.one (bloklanmır)
-async def fetch_adsb_one(client, lat, lon, radius_nm):
-    url = f"https://api.adsb.one/v2/point/{lat}/{lon}/{radius_nm}"
-    r = await client.get(url, timeout=8)
-    r.raise_for_status()
-    return r.json().get("ac", []), "adsb.one"
-
-async def fetch_opensky(client, lat, lon, radius_nm):
-    url = (f"https://opensky-network.org/api/states/all?"
-           f"lamin=36.0&lomin=42.0&lamax=44.0&lomax=55.0")
-    r = await client.get(url, timeout=15)
-    r.raise_for_status()
-    states = r.json().get("states") or []
-    planes = []
-    for s in states:
-        alt_m = s[13] if s[13] is not None else s[7]
-        if not isinstance(alt_m, (int, float)):
-            alt_m = None
-        alt_ft = round(alt_m * 3.28084, 1) if alt_m is not None else None
-
-        vel = s[9] if isinstance(s[9], (int, float)) else None
-        speed_kts = round(vel * 1.94384, 1) if vel is not None else None
-
-        hdg = s[10] if isinstance(s[10], (int, float)) else None
-
-        planes.append({
-            "hex": s[0],
-            "callsign": (s[1] or "").strip(),
-            "lat": s[6],
-            "lon": s[5],
-            "alt": alt_ft,
-            "speed": speed_kts,
-            "heading": hdg,
-            "country": s[2],
-        })
-    return planes, "opensky"
-
 async def fetch_planes(lat, lon, radius_nm):
+    cache_key = f"planes:{lat}:{lon}:{radius_nm}"
+    
+    # 1. Əgər təzə cache varsa, onu qaytar (API-yə getmə)
+    cached = get_cache(cache_key)
+    if cached:
+        return cached
+
+    all_planes = {}
+    sources_used = []
+
     try:
-        cache_key = f"planes:{lat}:{lon}:{radius_nm}"
-        cached = get_cache(cache_key)
-        if cached:
-            return cached
-
-        all_planes = {}
-        sources_used = []
-
         async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True) as client:
-            tasks = []
-            # 2 nöqtə × 3 API = 6 paralel sorğu
-            for (qlat, qlon) in QUERY_POINTS:
-                tasks.append(fetch_adsb_lol(client, qlat, qlon, QUERY_RADIUS_NM))
-                tasks.append(fetch_adsb_fi(client, qlat, qlon, QUERY_RADIUS_NM))
-                tasks.append(fetch_adsb_one(client, qlat, qlon, QUERY_RADIUS_NM))
-
-            results = await asyncio.gather(*tasks, return_exceptions=True)
-
-            for r in results:
-                if isinstance(r, Exception):
-                    continue
-                planes, source = r
-                if planes:
-                    sources_used.append(f"{source}({len(planes)})")
-                    for p in planes:
-                        hex_id = p.get("hex")
-                        if not hex_id:
-                            continue
-                        existing = all_planes.get(hex_id)
-                        if existing is None:
-                            all_planes[hex_id] = p
-                        else:
-                            # Əgər yeni gələnin koordinatı varsa, köhnəni əvəz et
-                            new_has_pos = isinstance(p.get("lat"), (int, float)) and isinstance(p.get("lon"), (int, float))
-                            old_has_pos = isinstance(existing.get("lat"), (int, float)) and isinstance(existing.get("lon"), (int, float))
-                            if new_has_pos and not old_has_pos:
-                                all_planes[hex_id] = p
-
-            if not all_planes:
-                opensky_cache_key = f"opensky:{lat}:{lon}:{radius_nm}"
-                opensky_cached = get_cache(opensky_cache_key, OPENSKY_CACHE_TTL)
-                if opensky_cached:
-                    sources_used.append(f"opensky-cache({len(opensky_cached)})")
-                    for p in opensky_cached:
-                        hex_id = p.get("hex")
-                        if hex_id and hex_id not in all_planes:
-                            all_planes[hex_id] = p
-                else:
-                    try:
-                        planes, source = await fetch_opensky(client, lat, lon, radius_nm)
-                        if planes:
-                            sources_used.append(f"{source}({len(planes)})")
-                            set_cache(opensky_cache_key, planes)
-                            for p in planes:
-                                hex_id = p.get("hex")
-                                if hex_id and hex_id not in all_planes:
-                                    all_planes[hex_id] = p
-                    except Exception as e:
-                        print(f"❌ opensky failed: {e}")
-
-        merged_planes = list(all_planes.values())
-        result = {
-            "source": " + ".join(sources_used) if sources_used else "none",
-            "count": len(merged_planes),
-            "planes": merged_planes,
-        }
-        set_cache(cache_key, result)
-        return result
+            # Yalnız 1 API-yə sorğu göndəririk (bloklanmamaq üçün)
+            planes, source = await fetch_adsb_lol(client, lat, lon, radius_nm)
+            if planes:
+                sources_used.append(f"{source}({len(planes)})")
+                for p in planes:
+                    hex_id = p.get("hex")
+                    if hex_id:
+                        all_planes[hex_id] = p
     except Exception as e:
-        print(f"❌❌❌ fetch_planes CRASH: {e}")
+        print(f"API xətası: {e}")
+        # Əgər API blok olsa, KÖHNƏ CACHE-İ QAYTAR (sayt boş qalmasın)
+        stale = get_stale_cache(cache_key)
+        if stale:
+            print("⚠️ API bloklandı, köhnə məlumat qaytarılır.")
+            return stale
         return {"source": "error", "count": 0, "planes": []}
+
+    merged_planes = list(all_planes.values())
+    result = {
+        "source": " + ".join(sources_used) if sources_used else "none",
+        "count": len(merged_planes),
+        "planes": merged_planes,
+    }
+    set_cache(cache_key, result)
+    return result
 
 # ---------- ENDPOINTS ----------
 @app.get("/")
 def root():
-    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.1"}
+    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.5"}
 
 @app.get("/api/planes-3d")
 async def planes_3d():
@@ -356,7 +240,6 @@ async def planes_az(status: str = None, military_only: bool = False):
                 route_tasks.append(fetch_flight_route(client, callsign.strip()))
             else:
                 route_tasks.append(asyncio.sleep(0, result=(None, None)))
-
         routes = await asyncio.gather(*route_tasks)
 
     for i, p in enumerate(result["planes"]):
@@ -365,22 +248,12 @@ async def planes_az(status: str = None, military_only: bool = False):
         if lat is None or lon is None:
             continue
 
-        alt = _num(_get(p, "alt", "alt_baro"))
-        if alt is None:
-            alt = 0
-
-        speed = _num(_get(p, "speed", "gs"))
-        if speed is None:
-            speed = 0
-
+        alt = _num(_get(p, "alt", "alt_baro")) or 0
+        speed = _num(_get(p, "speed", "gs")) or 0
         heading = _num(_get(p, "heading", "track"))
-
         callsign = _get(p, "callsign", "flight") or ""
-        if not isinstance(callsign, str):
-            callsign = ""
-
-        if speed > 700:
-            speed = 0
+        if not isinstance(callsign, str): callsign = ""
+        if speed > 700: speed = 0
 
         target = find_target_airport(lat, lon, heading, alt)
         plane_status = classify_plane(alt, speed, target)
@@ -401,15 +274,12 @@ async def planes_az(status: str = None, military_only: bool = False):
         enriched.append({
             "hex": p.get("hex"),
             "callsign": callsign.strip(),
-            "lat": lat,
-            "lon": lon,
-            "alt": alt,
+            "lat": lat, "lon": lon, "alt": alt,
             "speed": round(speed, 1) if speed else 0,
             "heading": heading,
             "country": p.get("country", ""),
             "status": plane_status,
-            "origin": origin,
-            "destination": destination,
+            "origin": origin, "destination": destination,
             "target_airport": target["code"] if target else None,
             "airport_name": target["name"] if target else None,
             "airport_city": target["city"] if target else None,
