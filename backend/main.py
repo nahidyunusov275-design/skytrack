@@ -208,7 +208,7 @@ def calculate_eta(distance_nm, groundspeed_kts):
 # ---------- API FALLBACK ----------
 HEADERS = {
     "Accept": "application/json",
-    "User-Agent": "SkyTrack3D/3.0 (https://skytrack-3d-iota.vercel.app)",
+    "User-Agent": "SkyTrack3D/3.1 (https://skytrack-3d-iota.vercel.app)",
 }
 
 async def fetch_adsb_lol(client, lat, lon, radius_nm):
@@ -223,11 +223,12 @@ async def fetch_adsb_fi(client, lat, lon, radius_nm):
     r.raise_for_status()
     return r.json().get("aircraft", []), "adsb.fi"
 
-async def fetch_airplanes_live(client, lat, lon, radius_nm):
-    url = f"https://api.airplanes.live/v2/point/{lat}/{lon}/{radius_nm}"
+# ✅ YENİ: airplanes.live əvəzinə adsb.one (bloklanmır)
+async def fetch_adsb_one(client, lat, lon, radius_nm):
+    url = f"https://api.adsb.one/v2/point/{lat}/{lon}/{radius_nm}"
     r = await client.get(url, timeout=8)
     r.raise_for_status()
-    return r.json().get("ac", []), "airplanes.live"
+    return r.json().get("ac", []), "adsb.one"
 
 async def fetch_opensky(client, lat, lon, radius_nm):
     url = (f"https://opensky-network.org/api/states/all?"
@@ -275,7 +276,7 @@ async def fetch_planes(lat, lon, radius_nm):
             for (qlat, qlon) in QUERY_POINTS:
                 tasks.append(fetch_adsb_lol(client, qlat, qlon, QUERY_RADIUS_NM))
                 tasks.append(fetch_adsb_fi(client, qlat, qlon, QUERY_RADIUS_NM))
-                tasks.append(fetch_airplanes_live(client, qlat, qlon, QUERY_RADIUS_NM))
+                tasks.append(fetch_adsb_one(client, qlat, qlon, QUERY_RADIUS_NM))
 
             results = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -336,7 +337,7 @@ async def fetch_planes(lat, lon, radius_nm):
 # ---------- ENDPOINTS ----------
 @app.get("/")
 def root():
-    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.0"}
+    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.1"}
 
 @app.get("/api/planes-3d")
 async def planes_3d():
