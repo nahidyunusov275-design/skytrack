@@ -36,7 +36,7 @@ OPENSKY_TOKEN_URL = "https://auth.opensky-network.org/auth/realms/opensky-networ
 
 HEADERS = {
     "Accept": "application/json",
-    "User-Agent": "SkyTrack3D/3.7 (https://skytrack-3d-iota.vercel.app)",
+    "User-Agent": "SkyTrack3D/3.8 (https://skytrack-3d-iota.vercel.app)",
 }
 
 # ============ CACHE ============
@@ -452,7 +452,7 @@ async def _fetch_routes_with_timeout(planes, timeout=5.0):
 # ============ ENDPOINTS ============
 @app.get("/")
 def root():
-    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.7"}
+    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.8"}
 
 
 @app.get("/health")
@@ -509,8 +509,16 @@ async def planes_az(status: str = None, military_only: bool = False):
         # Yalnız Azərbaycan hava limanlarını göstər (qonşuları yox)
         if target and target["code"] not in AZ_AIRPORTS:
             target = None
-            
-        plane_status = classify_plane(alt, speed, target)
+
+        origin, destination = routes[i]
+
+        # ✅ YENİ MƏNTİQ: Əgər təyyarənin əsl hədəfi (destination) varsa
+        # və bu hədəf Azərbaycan deyilsə, onu "gələn" kimi sayma!
+        if destination and destination not in AZ_AIRPORTS:
+            target = None
+            plane_status = "cruise"
+        else:
+            plane_status = classify_plane(alt, speed, target)
 
         if status and plane_status != status:
             continue
@@ -519,7 +527,6 @@ async def planes_az(status: str = None, military_only: bool = False):
         if target and plane_status in ("landing", "approach", "descending", "inbound"):
             eta = calculate_eta(target["distance_nm"], speed, alt)
 
-        origin, destination = routes[i]
         mil_check = is_military_plane(p.get("hex"), callsign.strip())
 
         if military_only and not mil_check:
