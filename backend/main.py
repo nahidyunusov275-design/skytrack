@@ -36,7 +36,7 @@ OPENSKY_TOKEN_URL = "https://auth.opensky-network.org/auth/realms/opensky-networ
 
 HEADERS = {
     "Accept": "application/json",
-    "User-Agent": "SkyTrack3D/3.6 (https://skytrack-3d-iota.vercel.app)",
+    "User-Agent": "SkyTrack3D/3.7 (https://skytrack-3d-iota.vercel.app)",
 }
 
 # ============ CACHE ============
@@ -82,6 +82,7 @@ def _route_cache_set(key, value):
 
 
 # ============ AIRPORTS ============
+# Yalnız Azərbaycan hava limanları (Panel üçün)
 AZ_AIRPORTS = {
     "GYD": {"name": "Bakı Heydər Əliyev", "city": "Bakı",     "lat": 40.4675, "lon": 50.0467},
     "NAJ": {"name": "Naxçıvan",           "city": "Naxçıvan", "lat": 39.1888, "lon": 45.4584},
@@ -90,10 +91,17 @@ AZ_AIRPORTS = {
     "GBB": {"name": "Qəbələ",             "city": "Qəbələ",   "lat": 40.8267, "lon": 47.7125},
     "ZTU": {"name": "Zaqatala",           "city": "Zaqatala", "lat": 41.5622, "lon": 46.6672},
     "FZL": {"name": "Füzuli",             "city": "Füzuli",   "lat": 39.5942, "lon": 47.1967},
+}
+
+# Qonşu ölkələr (Xəritədə görünməsi üçün, amma panelə düşməyəcək)
+NEARBY_AIRPORTS = {
     "TBS": {"name": "Tbilisi",            "city": "Tbilisi",  "lat": 41.6692, "lon": 44.9547},
     "EVN": {"name": "İrəvan Zvartnots",   "city": "İrəvan",   "lat": 40.1473, "lon": 44.3959},
     "MCX": {"name": "Mahaçqala Uytash",   "city": "Mahaçqala","lat": 42.8168, "lon": 47.6523},
 }
+
+# Bütün hava limanları (Hədəf tapmaq üçün)
+ALL_AIRPORTS = {**AZ_AIRPORTS, **NEARBY_AIRPORTS}
 
 # ============ MILITARY ============
 MILITARY_HEX_PREFIXES = ["AE", "43C", "3F", "E4", "AF"]
@@ -155,22 +163,29 @@ def bearing(lat1, lon1, lat2, lon2):
 
 
 def find_target_airport(lat, lon, heading, alt):
-    if not isinstance(heading, (int, float)):
-        return None
     if alt is None:
         return None
-    # Cruise üçün 300 NM, aşağı yüksəklik üçün 100 NM
+    # Yerdədirsə (alt < 500) heading yoxlamasını keç
+    if alt > 500 and not isinstance(heading, (int, float)):
+        return None
+    
     max_dist_nm = 300 if alt > 15000 else 100
     best, best_score = None, float("inf")
-    for code, ap in AZ_AIRPORTS.items():
+    
+    for code, ap in ALL_AIRPORTS.items():
         dist_km = haversine(lat, lon, ap["lat"], ap["lon"])
         dist_nm = dist_km / 1.852
         if dist_nm > max_dist_nm:
             continue
-        brg = bearing(lat, lon, ap["lat"], ap["lon"])
-        diff = abs((heading - brg + 180) % 360 - 180)
-        if diff > 90:
-            continue
+        
+        if alt > 500:  # Havadaysa istiqamətə bax
+            brg = bearing(lat, lon, ap["lat"], ap["lon"])
+            diff = abs((heading - brg + 180) % 360 - 180)
+            if diff > 90:
+                continue
+        else:  # Yerdədirsə istiqamət fərqi yoxdur
+            diff = 0
+            
         score = dist_nm + diff * 0.5
         if score < best_score:
             best_score = score
@@ -201,10 +216,19 @@ def classify_plane(alt, speed, target):
     return "cruise"
 
 
-def calculate_eta(distance_nm, groundspeed_kts):
+def calculate_eta(distance_nm, groundspeed_kts, alt_ft):
     if not isinstance(groundspeed_kts, (int, float)) or groundspeed_kts < 50:
         return None
-    return round((distance_nm / groundspeed_kts) * 60, 1)
+    if alt_ft is None:
+        return None
+    
+    # Cruise sürəti ilə məsafə vaxtı
+    flight_min = (distance_nm / groundspeed_kts) * 60
+    
+    # Enmə vaxtı (təxmini: 3000 ft/dəq)
+    descent_min = max(0, (alt_ft - 1000) / 3000)
+    
+    return round(flight_min + descent_min, 1)
 
 
 # ============ OPENSKY OAUTH2 ============
@@ -428,7 +452,7 @@ async def _fetch_routes_with_timeout(planes, timeout=5.0):
 # ============ ENDPOINTS ============
 @app.get("/")
 def root():
-    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.6"}
+    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.7"}
 
 
 @app.get("/health")
@@ -481,6 +505,11 @@ async def planes_az(status: str = None, military_only: bool = False):
             speed = None
 
         target = find_target_airport(lat, lon, heading, alt)
+        
+        # Yalnız Azərbaycan hava limanlarını göstər (qonşuları yox)
+        if target and target["code"] not in AZ_AIRPORTS:
+            target = None
+            
         plane_status = classify_plane(alt, speed, target)
 
         if status and plane_status != status:
@@ -488,7 +517,7 @@ async def planes_az(status: str = None, military_only: bool = False):
 
         eta = None
         if target and plane_status in ("landing", "approach", "descending", "inbound"):
-            eta = calculate_eta(target["distance_nm"], speed)
+            eta = calculate_eta(target["distance_nm"], speed, alt)
 
         origin, destination = routes[i]
         mil_check = is_military_plane(p.get("hex"), callsign.strip())
