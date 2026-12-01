@@ -30,12 +30,13 @@ STALE_CACHE_TTL = 21600
 ROUTE_CACHE_TTL = 3600
 ROUTE_CACHE_MAX = 1000
 
-OPENSKY_USER = os.getenv("OPENSKY_USER")
-OPENSKY_PASS = os.getenv("OPENSKY_PASS")
+OPENSKY_CLIENT_ID = os.getenv("OPENSKY_CLIENT_ID")
+OPENSKY_CLIENT_SECRET = os.getenv("OPENSKY_CLIENT_SECRET")
+OPENSKY_TOKEN_URL = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"
 
 HEADERS = {
     "Accept": "application/json",
-    "User-Agent": "SkyTrack3D/3.5 (https://skytrack-3d-iota.vercel.app)",
+    "User-Agent": "SkyTrack3D/3.6 (https://skytrack-3d-iota.vercel.app)",
 }
 
 # ============ CACHE ============
@@ -44,6 +45,10 @@ _route_cache = {}
 _fetch_lock = asyncio.Lock()
 _route_semaphore = asyncio.Semaphore(5)
 _adsb_lol_blocked_until = 0.0
+
+# OpenSky OAuth2 token cache
+_opensky_token = {"token": None, "expires_at": 0.0}
+_token_lock = asyncio.Lock()
 
 
 def get_cache(key):
@@ -152,13 +157,15 @@ def bearing(lat1, lon1, lat2, lon2):
 def find_target_airport(lat, lon, heading, alt):
     if not isinstance(heading, (int, float)):
         return None
-    if alt is None or alt > 15000:
+    if alt is None:
         return None
+    # Cruise üçün 300 NM, aşağı yüksəklik üçün 100 NM
+    max_dist_nm = 300 if alt > 15000 else 100
     best, best_score = None, float("inf")
     for code, ap in AZ_AIRPORTS.items():
         dist_km = haversine(lat, lon, ap["lat"], ap["lon"])
         dist_nm = dist_km / 1.852
-        if dist_nm > 100:
+        if dist_nm > max_dist_nm:
             continue
         brg = bearing(lat, lon, ap["lat"], ap["lon"])
         diff = abs((heading - brg + 180) % 360 - 180)
@@ -189,7 +196,7 @@ def classify_plane(alt, speed, target):
         return "approach"
     if alt < 30000 and diff < 60 and dist < 150:
         return "descending"
-    if diff < 30 and dist < 200:
+    if diff < 30 and dist < 300:
         return "inbound"
     return "cruise"
 
@@ -198,6 +205,43 @@ def calculate_eta(distance_nm, groundspeed_kts):
     if not isinstance(groundspeed_kts, (int, float)) or groundspeed_kts < 50:
         return None
     return round((distance_nm / groundspeed_kts) * 60, 1)
+
+
+# ============ OPENSKY OAUTH2 ============
+async def get_opensky_token(client):
+    now = time.time()
+    if _opensky_token["token"] and now < _opensky_token["expires_at"] - 60:
+        return _opensky_token["token"]
+
+    async with _token_lock:
+        if _opensky_token["token"] and time.time() < _opensky_token["expires_at"] - 60:
+            return _opensky_token["token"]
+
+        if not OPENSKY_CLIENT_ID or not OPENSKY_CLIENT_SECRET:
+            logger.warning("OpenSky credentials not set — using anonymous (100 req/day)")
+            return None
+
+        try:
+            r = await client.post(
+                OPENSKY_TOKEN_URL,
+                data={
+                    "grant_type": "client_credentials",
+                    "client_id": OPENSKY_CLIENT_ID,
+                    "client_secret": OPENSKY_CLIENT_SECRET,
+                },
+                timeout=10,
+            )
+            r.raise_for_status()
+            data = r.json()
+            token = data["access_token"]
+            expires_in = data.get("expires_in", 1800)
+            _opensky_token["token"] = token
+            _opensky_token["expires_at"] = time.time() + expires_in
+            logger.info(f"OpenSky OAuth2 token acquired (expires in {expires_in}s)")
+            return token
+        except Exception as e:
+            logger.error(f"OpenSky token fetch failed: {e}")
+            return None
 
 
 # ============ ROUTE FETCH ============
@@ -270,10 +314,13 @@ async def fetch_opensky(client, lat, lon, radius_nm):
         "lamin": lat - dlat, "lamax": lat + dlat,
         "lomin": lon - dlon, "lomax": lon + dlon,
     }
-    auth = (OPENSKY_USER, OPENSKY_PASS) if OPENSKY_USER and OPENSKY_PASS else None
+    token = await get_opensky_token(client)
+    headers = {}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     r = await client.get(
         "https://opensky-network.org/api/states/all",
-        params=params, timeout=15, auth=auth,
+        params=params, headers=headers, timeout=15,
     )
     r.raise_for_status()
     return _opensky_to_adsb(r.json().get("states") or [])
@@ -381,7 +428,7 @@ async def _fetch_routes_with_timeout(planes, timeout=5.0):
 # ============ ENDPOINTS ============
 @app.get("/")
 def root():
-    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.5"}
+    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.6"}
 
 
 @app.get("/health")
@@ -400,6 +447,8 @@ async def debug(force: bool = False, reset_block: bool = False):
         "count": result["count"],
         "cache_keys": list(_cache.keys()),
         "adsb_lol_blocked_until": _adsb_lol_blocked_until,
+        "opensky_authenticated": bool(OPENSKY_CLIENT_ID and OPENSKY_CLIENT_SECRET),
+        "opensky_token_valid": bool(_opensky_token["token"] and time.time() < _opensky_token["expires_at"]),
         "now": time.time(),
     }
 
