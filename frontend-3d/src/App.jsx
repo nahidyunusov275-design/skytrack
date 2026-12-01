@@ -89,8 +89,9 @@ export default function App() {
     viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK;
     viewer.clock.shouldAnimate = true;
 
+    // ✅ DƏYİŞİKLİK BURADA EDİLDİ: 1500000 -> 800000
     viewer.camera.setView({
-      destination: Cesium.Cartesian3.fromDegrees(49.8671, 40.4093, 1500000),
+      destination: Cesium.Cartesian3.fromDegrees(49.8671, 40.4093, 800000),
       orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
     });
 
