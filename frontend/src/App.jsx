@@ -45,7 +45,6 @@ const STATUS_LABELS = {
 export default function App() {
   const [simTarget, setSimTarget] = useState(null);
   const [simPlane, setSimPlane] = useState(null);
-
   const [lostMilitaryPlanes, setLostMilitaryPlanes] = useState([]);
 
   const viewerRef = useRef(null);
@@ -125,7 +124,6 @@ export default function App() {
 
         const data = await response.json();
         if (viewer.isDestroyed()) return;
-
         if (!data.planes || data.planes.length === 0) return;
 
         const currentIds = new Set();
@@ -140,7 +138,6 @@ export default function App() {
             if (oldPlane.is_military && !currentMilitary.has(hex)) {
               setLostMilitaryPlanes((prev) => {
                 if (prev.some((p) => p.hex === hex)) return prev;
-
                 const newLost = {
                   hex: oldPlane.hex,
                   callsign: oldPlane.callsign || oldPlane.hex,
