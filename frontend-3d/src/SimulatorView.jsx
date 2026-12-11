@@ -1,23 +1,154 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 
-const AIRPORT_LABELS = {
-  GYD: 'Bakı (GYD)',
-  NAJ: 'Naxçıvan (NAJ)',
-  GAN: 'Gəncə (GAN)',
-  LLK: 'Lənkəran (LLK)',
-  GBB: 'Qəbələ (GBB)',
-  ZTU: 'Zaqatala (ZTU)',
-  FZL: 'Füzuli (FZL)',
+const AIRPORT_META = {
+  GYD: { label: 'Bakı (GYD)', accent: 0x00d4ff, runwayLength: 1400 },
+  NAJ: { label: 'Naxçıvan (NAJ)', accent: 0xf59e0b, runwayLength: 1150 },
+  GAN: { label: 'Gəncə (GAN)', accent: 0x38bdf8, runwayLength: 1150 },
+  LLK: { label: 'Lənkəran (LLK)', accent: 0x22c55e, runwayLength: 1100 },
+  GBB: { label: 'Qəbələ (GBB)', accent: 0x34d399, runwayLength: 1200 },
+  ZTU: { label: 'Zaqatala (ZTU)', accent: 0xa78bfa, runwayLength: 1050 },
+  FZL: { label: 'Füzuli (FZL)', accent: 0xfbbf24, runwayLength: 1250 },
 };
+
+function createAircraftMesh(accentColor) {
+  const group = new THREE.Group();
+
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.35,
+    metalness: 0.2,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    roughness: 0.4,
+    metalness: 0.25,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.1,
+    metalness: 0.8,
+  });
+
+  // Gövdə (-Z burun, +Z quyruq)
+  const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.2, 16, 24), hullMat);
+  fuselage.rotation.x = Math.PI / 2;
+  fuselage.castShadow = true;
+  group.add(fuselage);
+
+  // Burun konusu
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(1.4, 4.2, 24), hullMat);
+  nose.rotation.x = -Math.PI / 2;
+  nose.position.set(0, 0, -10.1);
+  nose.castShadow = true;
+  group.add(nose);
+
+  // Kokpit şüşəsi
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.9, 3.2), glassMat);
+  canopy.position.set(0, 1.15, -6.2);
+  group.add(canopy);
+
+  // Əsas qanadlar
+  const wings = new THREE.Mesh(new THREE.BoxGeometry(24, 0.35, 4.2), hullMat);
+  wings.position.set(0, -0.1, -0.8);
+  wings.castShadow = true;
+  group.add(wings);
+
+  // Qanad ucu zolaqları
+  const leftTip = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.42, 4.2), trimMat);
+  leftTip.position.set(-11.4, -0.1, -0.8);
+  group.add(leftTip);
+
+  const rightTip = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.42, 4.2), trimMat);
+  rightTip.position.set(11.4, -0.1, -0.8);
+  group.add(rightTip);
+
+  // Arxa stabilizatorlar
+  const hStab = new THREE.Mesh(new THREE.BoxGeometry(9, 0.25, 2.2), hullMat);
+  hStab.position.set(0, 0.4, 6.8);
+  group.add(hStab);
+
+  // Şaquli quyruq (kil)
+  const vTail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.8, 3.4), trimMat);
+  vTail.position.set(0, 2.5, 6.4);
+  vTail.castShadow = true;
+  group.add(vTail);
+
+  // Naviqasiya işıqları (sol qırmızı, sağ yaşıl)
+  const redLight = new THREE.Mesh(
+    new THREE.SphereGeometry(0.32, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xff3b30 })
+  );
+  redLight.position.set(-12.2, -0.1, -0.8);
+  group.add(redLight);
+
+  const greenLight = new THREE.Mesh(
+    new THREE.SphereGeometry(0.32, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0x34c759 })
+  );
+  greenLight.position.set(12.2, -0.1, -0.8);
+  group.add(greenLight);
+
+  return group;
+}
+
+function createRunwayGroup(length, accentColor) {
+  const runwayGroup = new THREE.Group();
+
+  // Zolaq səthi
+  const asphalt = new THREE.Mesh(
+    new THREE.PlaneGeometry(46, length),
+    new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.9 })
+  );
+  asphalt.rotation.x = -Math.PI / 2;
+  asphalt.position.set(0, 0.12, -length / 2 + 120);
+  runwayGroup.add(asphalt);
+
+  // Mərkəz qırıq xətləri
+  const dashGeo = new THREE.PlaneGeometry(1.4, 26);
+  const dashMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  for (let z = 80; z > -length + 140; z -= 55) {
+    const dash = new THREE.Mesh(dashGeo, dashMat);
+    dash.rotation.x = -Math.PI / 2;
+    dash.position.set(0, 0.18, z);
+    runwayGroup.add(dash);
+  }
+
+  // Kənar işıq zolağı
+  const edgeMat = new THREE.MeshBasicMaterial({ color: accentColor });
+  for (const side of [-21, 21]) {
+    const edge = new THREE.Mesh(new THREE.PlaneGeometry(1.2, length), edgeMat);
+    edge.rotation.x = -Math.PI / 2;
+    edge.position.set(side, 0.16, -length / 2 + 120);
+    runwayGroup.add(edge);
+  }
+
+  // Yanaşma işıqları (ALS)
+  const lightGeo = new THREE.SphereGeometry(1.5, 8, 8);
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  for (let i = 1; i <= 8; i++) {
+    const lamp = new THREE.Mesh(lightGeo, lightMat);
+    lamp.position.set(0, 2.2, 120 + i * 38);
+    runwayGroup.add(lamp);
+  }
+
+  return runwayGroup;
+}
 
 const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
   const mountRef = useRef(null);
   const [cameraMode, setCameraMode] = useState('chase');
   const [isNight, setIsNight] = useState(false);
+  const [touchdown, setTouchdown] = useState(false);
 
-  const initialSpeedKts = plane?.speed ? Math.max(50, Math.min(300, Math.round(plane.speed))) : 50;
-  const initialAltFt = plane?.alt ? Math.max(5, Math.min(500, Math.round(plane.alt / 100))) : 20;
+  const meta = AIRPORT_META[targetAirport] || AIRPORT_META.GYD;
+
+  const initialSpeedKts = plane?.speed
+    ? Math.max(120, Math.min(320, Math.round(plane.speed * 0.55)))
+    : 180;
+  const initialAltFt = plane?.alt
+    ? Math.max(25, Math.min(260, Math.round(plane.alt / 120)))
+    : 95;
 
   const [speed, setSpeed] = useState(initialSpeedKts);
   const [altitude, setAltitude] = useState(initialAltFt);
@@ -60,144 +191,155 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
   }, []);
 
   useEffect(() => {
-    if (!mountRef.current) return;
+    const container = mountRef.current;
+    if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(isNight ? 0x091326 : 0x87ceeb);
-    scene.fog = new THREE.Fog(isNight ? 0x091326 : 0x87ceeb, 1000, 3000);
+    const skyColor = isNight ? 0x071022 : 0x7cc4f8;
+    scene.background = new THREE.Color(skyColor);
+    scene.fog = new THREE.FogExp2(skyColor, isNight ? 0.0007 : 0.00045);
 
     const camera = new THREE.PerspectiveCamera(
       60,
       window.innerWidth / window.innerHeight,
-      0.1,
-      10000
+      0.2,
+      12000
     );
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
-    mountRef.current.appendChild(renderer.domElement);
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, isNight ? 0.35 : 0.8);
+    const ambientLight = new THREE.AmbientLight(0xffffff, isNight ? 0.35 : 0.85);
     scene.add(ambientLight);
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, isNight ? 0.45 : 1);
-    dirLight.position.set(100, 200, 100);
+    const dirLight = new THREE.DirectionalLight(0xffffff, isNight ? 0.5 : 1.15);
+    dirLight.position.set(180, 320, 140);
     dirLight.castShadow = true;
     scene.add(dirLight);
 
     const textureLoader = new THREE.TextureLoader();
     const groundTexture = textureLoader.load(groundTextureUrl);
-    const groundGeometry = new THREE.PlaneGeometry(4000, 2250);
-    const groundMaterial = new THREE.MeshStandardMaterial({ map: groundTexture });
-    const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+    groundTexture.wrapS = THREE.RepeatWrapping;
+    groundTexture.wrapT = THREE.RepeatWrapping;
+    groundTexture.repeat.set(6, 6);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(6000, 6000),
+      new THREE.MeshStandardMaterial({ map: groundTexture, roughness: 0.95 })
+    );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
 
-    const terminalMaterial = new THREE.SpriteMaterial({
-      map: textureLoader.load(isNight ? terminalNightUrl : terminalDayUrl),
-      transparent: true,
-    });
-    const terminalSprite = new THREE.Sprite(terminalMaterial);
-    terminalSprite.scale.set(200, 100, 1);
-    terminalSprite.position.set(0, 30, -300);
+    const runwayGroup = createRunwayGroup(meta.runwayLength, meta.accent);
+    scene.add(runwayGroup);
+
+    const terminalSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: textureLoader.load(isNight ? terminalNightUrl : terminalDayUrl),
+        transparent: true,
+      })
+    );
+    terminalSprite.scale.set(220, 110, 1);
+    terminalSprite.position.set(140, 55, -360);
     scene.add(terminalSprite);
 
-    const poleGeo = new THREE.CylinderGeometry(1, 1, 100, 8);
-    const poleMat = new THREE.MeshBasicMaterial({ color: 0xffff00 });
-    const pole = new THREE.Mesh(poleGeo, poleMat);
-    pole.position.set(0, 50, -300);
-    scene.add(pole);
+    // Hədəf beacon sütunu
+    const beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.4, 1.4, 140, 12),
+      new THREE.MeshBasicMaterial({ color: meta.accent, transparent: true, opacity: 0.55 })
+    );
+    beacon.position.set(0, 70, -meta.runwayLength + 160);
+    scene.add(beacon);
 
-    const lineMaterial = new THREE.LineBasicMaterial({ color: 0xff0000 });
-    const linePoints = [new THREE.Vector3(0, initialAltFt, 0), new THREE.Vector3(0, 50, -300)];
-    const lineGeometry = new THREE.BufferGeometry().setFromPoints(linePoints);
-    const airportLine = new THREE.Line(lineGeometry, lineMaterial);
-    scene.add(airportLine);
-
-    const airplaneGroup = new THREE.Group();
-
-    const bodyGeo = new THREE.CylinderGeometry(1.5, 1.5, 15, 32);
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
-    const body = new THREE.Mesh(bodyGeo, bodyMat);
-    body.rotation.x = Math.PI / 2;
-    body.castShadow = true;
-    airplaneGroup.add(body);
-
-    const wingGeo = new THREE.BoxGeometry(20, 0.3, 3);
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0xdddddd });
-    const wings = new THREE.Mesh(wingGeo, wingMat);
-    wings.castShadow = true;
-    airplaneGroup.add(wings);
-
-    const tailGeo = new THREE.BoxGeometry(0.3, 4, 3);
-    const tailMat = new THREE.MeshStandardMaterial({ color: 0xdddddd });
-    const tail = new THREE.Mesh(tailGeo, tailMat);
-    tail.position.set(0, 2, 6);
-    tail.castShadow = true;
-    airplaneGroup.add(tail);
-
-    airplaneGroup.position.set(0, initialAltFt, 0);
+    // Təyyarə
+    const airplaneGroup = createAircraftMesh(meta.accent);
+    airplaneGroup.position.set(0, initialAltFt, 260);
     scene.add(airplaneGroup);
     airplaneRef.current = airplaneGroup;
 
+    // İstiqamət xətti
+    const lineGeometry = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, initialAltFt, 260),
+      beacon.position.clone(),
+    ]);
+    const airportLine = new THREE.Line(
+      lineGeometry,
+      new THREE.LineBasicMaterial({ color: 0xff4d4d })
+    );
+    scene.add(airportLine);
+
     let animationFrameId;
-    let currentSpeed = Math.max(2, Math.min(25, initialSpeedKts / 10));
-    let currentPitch = 0;
+    let currentSpeed = Math.max(4, Math.min(22, initialSpeedKts / 14));
+    let currentPitch = -0.03;
     let currentRoll = 0;
+    let currentYaw = 0;
+    let hasLanded = false;
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
+      const planeMesh = airplaneRef.current;
+      if (!planeMesh) return;
 
-      if (airplaneRef.current) {
-        const planeMesh = airplaneRef.current;
+      if (keys.current.w) currentPitch += 0.018;
+      if (keys.current.s) currentPitch -= 0.018;
+      if (keys.current.a) {
+        currentRoll += 0.025;
+        currentYaw += 0.014;
+      }
+      if (keys.current.d) {
+        currentRoll -= 0.025;
+        currentYaw -= 0.014;
+      }
 
-        if (keys.current.w) currentPitch += 0.02;
-        if (keys.current.s) currentPitch -= 0.02;
-        if (keys.current.a) currentRoll += 0.03;
-        if (keys.current.d) currentRoll -= 0.03;
+      currentPitch = Math.max(-0.55, Math.min(0.55, currentPitch));
+      currentRoll *= 0.93;
 
-        currentPitch = Math.max(-Math.PI / 2, Math.min(currentPitch, Math.PI / 2));
-        currentRoll *= 0.95;
+      if (keys.current.arrowup) currentSpeed += 0.35;
+      if (keys.current.arrowdown) currentSpeed -= 0.35;
+      currentSpeed = Math.max(0, Math.min(28, currentSpeed));
 
-        if (keys.current.arrowup) currentSpeed += 0.5;
-        if (keys.current.arrowdown) currentSpeed -= 0.5;
-        currentSpeed = Math.max(0, Math.min(currentSpeed, 30));
+      planeMesh.rotation.order = 'YXZ';
+      planeMesh.rotation.set(currentPitch, currentYaw, currentRoll);
 
-        planeMesh.rotation.set(currentPitch, 0, currentRoll);
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(planeMesh.quaternion);
+      planeMesh.position.addScaledVector(forward, currentSpeed * 0.45);
 
-        const forward = new THREE.Vector3(0, 0, -1);
-        forward.applyQuaternion(planeMesh.quaternion);
-        planeMesh.position.addScaledVector(forward, currentSpeed * 0.5);
-
-        if (planeMesh.position.y < 5) {
-          planeMesh.position.y = 5;
-          currentPitch = 0;
+      if (planeMesh.position.y <= 3.2) {
+        planeMesh.position.y = 3.2;
+        if (currentPitch < 0) currentPitch = 0;
+        if (!hasLanded && currentSpeed > 1) {
+          hasLanded = true;
+          setTouchdown(true);
         }
+      }
 
-        setSpeed(Math.round(currentSpeed * 10));
-        setAltitude(Math.round(planeMesh.position.y));
+      setSpeed(Math.round(currentSpeed * 12));
+      setAltitude(Math.round(planeMesh.position.y));
 
-        const positions = airportLine.geometry.attributes.position.array;
-        positions[0] = planeMesh.position.x;
-        positions[1] = planeMesh.position.y;
-        positions[2] = planeMesh.position.z;
-        airportLine.geometry.attributes.position.needsUpdate = true;
+      const linePos = airportLine.geometry.attributes.position.array;
+      linePos[0] = planeMesh.position.x;
+      linePos[1] = planeMesh.position.y;
+      linePos[2] = planeMesh.position.z;
+      airportLine.geometry.attributes.position.needsUpdate = true;
 
-        if (cameraMode === 'chase') {
-          const camOffset = new THREE.Vector3(0, 10, 30);
-          camOffset.applyQuaternion(planeMesh.quaternion);
-          camera.position.copy(planeMesh.position).add(camOffset);
-          camera.lookAt(planeMesh.position);
-        } else {
-          const camOffset = new THREE.Vector3(0, 2, -5);
-          camOffset.applyQuaternion(planeMesh.quaternion);
-          camera.position.copy(planeMesh.position).add(camOffset);
-          const lookAtOffset = new THREE.Vector3(0, 2, -100);
-          lookAtOffset.applyQuaternion(planeMesh.quaternion);
-          camera.lookAt(planeMesh.position.clone().add(lookAtOffset));
-        }
+      if (cameraMode === 'chase') {
+        const camOffset = new THREE.Vector3(0, 12, 38).applyQuaternion(planeMesh.quaternion);
+        camera.position.lerp(planeMesh.position.clone().add(camOffset), 0.15);
+        const lookTarget = planeMesh.position
+          .clone()
+          .add(new THREE.Vector3(0, 2, -25).applyQuaternion(planeMesh.quaternion));
+        camera.lookAt(lookTarget);
+      } else {
+        const camOffset = new THREE.Vector3(0, 2.2, -5.5).applyQuaternion(planeMesh.quaternion);
+        camera.position.copy(planeMesh.position).add(camOffset);
+        const lookTarget = planeMesh.position
+          .clone()
+          .add(new THREE.Vector3(0, 1.2, -120).applyQuaternion(planeMesh.quaternion));
+        camera.lookAt(lookTarget);
       }
 
       renderer.render(scene, camera);
@@ -214,15 +356,11 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
     return () => {
       cancelAnimationFrame(animationFrameId);
       window.removeEventListener('resize', handleResize);
-      if (mountRef.current && renderer.domElement) {
-        mountRef.current.removeChild(renderer.domElement);
-      }
       renderer.dispose();
     };
-  }, [cameraMode, isNight, initialAltFt, initialSpeedKts]);
+  }, [cameraMode, isNight, initialAltFt, initialSpeedKts, meta.accent, meta.runwayLength]);
 
   const activeCallsign = plane?.callsign || plane?.hex || 'Sərbəst uçuş';
-  const airportLabel = AIRPORT_LABELS[targetAirport] || targetAirport || 'GYD';
 
   return (
     <div
@@ -233,7 +371,7 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
         width: '100vw',
         height: '100vh',
         zIndex: 9999,
-        backgroundColor: '#87ceeb',
+        backgroundColor: '#0f172a',
       }}
     >
       <div
@@ -243,22 +381,27 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
           left: 20,
           zIndex: 10,
           color: 'white',
-          backgroundColor: 'rgba(0,0,0,0.65)',
-          padding: '15px 25px',
-          borderRadius: '8px',
+          backgroundColor: 'rgba(2, 6, 23, 0.78)',
+          padding: '15px 22px',
+          borderRadius: '10px',
           fontFamily: 'monospace',
-          border: '1px solid #00ff00',
+          border: '1px solid #22c55e',
         }}
       >
         <div style={{ fontSize: '14px', color: '#ffcc00', marginBottom: '6px' }}>
-          ✈️ {activeCallsign} → {airportLabel}
+          ✈️ {activeCallsign} → {meta.label}
         </div>
-        <div style={{ fontSize: '20px', marginBottom: '5px' }}>
-          Sürət: <span style={{ color: '#00ff00' }}>{speed} kts</span>
+        <div style={{ fontSize: '20px', marginBottom: '4px' }}>
+          Sürət: <span style={{ color: '#22c55e' }}>{speed} kts</span>
         </div>
         <div style={{ fontSize: '20px' }}>
-          Hündürlük: <span style={{ color: '#00ffff' }}>{altitude} ft</span>
+          Hündürlük: <span style={{ color: '#38bdf8' }}>{altitude} ft</span>
         </div>
+        {touchdown && (
+          <div style={{ marginTop: '8px', color: '#4ade80', fontWeight: 'bold' }}>
+            ✅ Zolağa toxunuş (Touchdown)
+          </div>
+        )}
       </div>
 
       <div
@@ -268,14 +411,14 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
           right: 20,
           zIndex: 10,
           color: 'white',
-          backgroundColor: 'rgba(0,0,0,0.65)',
+          backgroundColor: 'rgba(2, 6, 23, 0.78)',
           padding: '15px',
-          borderRadius: '8px',
+          borderRadius: '10px',
           fontFamily: 'sans-serif',
           fontSize: '14px',
         }}
       >
-        <div style={{ fontWeight: 'bold', marginBottom: '10px', color: '#ffcc00' }}>İdarəetmə:</div>
+        <div style={{ fontWeight: 'bold', marginBottom: '8px', color: '#ffcc00' }}>İdarəetmə:</div>
         <div><b>W / S</b> - Burnu qaldır / Aşağı sal</div>
         <div><b>A / D</b> - Sağa / Sola dön</div>
         <div><b>↑ / ↓</b> - Sürəti artır / Azalt</div>
@@ -285,11 +428,11 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
         <button
           onClick={onExit}
           style={{
-            padding: '10px 20px',
-            backgroundColor: '#ff4d4d',
+            padding: '10px 18px',
+            backgroundColor: '#ef4444',
             color: 'white',
             border: 'none',
-            borderRadius: '5px',
+            borderRadius: '6px',
             cursor: 'pointer',
             fontWeight: 'bold',
           }}
@@ -298,14 +441,14 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
         </button>
       </div>
 
-      <div style={{ position: 'absolute', top: 20, right: 20, zIndex: 10, display: 'flex', gap: '10px' }}>
-        <button onClick={() => setCameraMode('chase')} style={{ padding: '10px', cursor: 'pointer' }}>
+      <div style={{ position: 'absolute', top: 20, right: 20, zIndex: 10, display: 'flex', gap: '8px' }}>
+        <button onClick={() => setCameraMode('chase')} style={{ padding: '10px 14px', cursor: 'pointer' }}>
           Chase
         </button>
-        <button onClick={() => setCameraMode('cockpit')} style={{ padding: '10px', cursor: 'pointer' }}>
+        <button onClick={() => setCameraMode('cockpit')} style={{ padding: '10px 14px', cursor: 'pointer' }}>
           Kokpit
         </button>
-        <button onClick={() => setIsNight(!isNight)} style={{ padding: '10px', cursor: 'pointer' }}>
+        <button onClick={() => setIsNight(!isNight)} style={{ padding: '10px 14px', cursor: 'pointer' }}>
           {isNight ? 'Gündüz' : 'Gecə'}
         </button>
       </div>
