@@ -129,6 +129,7 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
   const [isNight, setIsNight] = useState(false);
   const [touchdown, setTouchdown] = useState(false);
   const [resetTick, setResetTick] = useState(0);
+  const [debugInput, setDebugInput] = useState('-');
 
   const meta = AIRPORT_META[targetAirport] || AIRPORT_META.GYD;
 
@@ -144,13 +145,13 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
 
   const airplaneRef = useRef(null);
   const keys = useRef({
-    w: false,
-    a: false,
-    s: false,
-    d: false,
-    arrowup: false,
-    arrowdown: false,
-    ' ': false,
+    climb: false,
+    dive: false,
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    brake: false,
   });
 
   const groundTextureUrl = '/images/airports/gbb_ground.jpg';
@@ -158,29 +159,74 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
   const terminalNightUrl = '/images/airports/gbb_terminal_night.png';
 
   useEffect(() => {
+    const syncDebug = () => {
+      const k = keys.current;
+      const active = [
+        k.climb && 'W',
+        k.dive && 'S',
+        k.left && 'A',
+        k.right && 'D',
+        k.up && '↑',
+        k.down && '↓',
+        k.brake && 'SPACE',
+      ].filter(Boolean);
+      setDebugInput(active.length ? active.join('+') : '-');
+    };
+
+    const mapCode = (code, key) => {
+      if (code === 'KeyW' || key === 'w' || key === 'ц') return 'climb';
+      if (code === 'KeyS' || key === 's' || key === 'ы' || key === 'і') return 'dive';
+      if (code === 'KeyA' || key === 'a' || key === 'ф') return 'left';
+      if (code === 'KeyD' || key === 'd' || key === 'в') return 'right';
+      if (code === 'ArrowUp') return 'up';
+      if (code === 'ArrowDown') return 'down';
+      if (code === 'Space') return 'brake';
+      return null;
+    };
+
     const handleKeyDown = (e) => {
-      const key = e.key.toLowerCase();
-      if (Object.prototype.hasOwnProperty.call(keys.current, key)) {
-        keys.current[key] = true;
-        if (key.startsWith('arrow') || key === ' ') e.preventDefault();
+      const action = mapCode(e.code, e.key.toLowerCase());
+      if (action) {
+        keys.current[action] = true;
+        if (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'Space') {
+          e.preventDefault();
+        }
+        syncDebug();
       }
-      if (key === 'r') {
+      if (e.code === 'KeyR' || e.key.toLowerCase() === 'r') {
         setTouchdown(false);
         setResetTick((t) => t + 1);
       }
     };
+
     const handleKeyUp = (e) => {
-      const key = e.key.toLowerCase();
-      if (Object.prototype.hasOwnProperty.call(keys.current, key)) {
-        keys.current[key] = false;
+      const action = mapCode(e.code, e.key.toLowerCase());
+      if (action) {
+        keys.current[action] = false;
+        syncDebug();
       }
+    };
+
+    const handleBlur = () => {
+      keys.current = {
+        climb: false,
+        dive: false,
+        left: false,
+        right: false,
+        up: false,
+        down: false,
+        brake: false,
+      };
+      syncDebug();
     };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
     };
   }, []);
 
@@ -264,44 +310,41 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
     scene.add(airportLine);
 
     let animationFrameId;
-    let currentSpeed = Math.max(6, Math.min(22, initialSpeedKts / 14));
-    let currentPitch = -0.02;
+    let frameCount = 0;
+    let currentSpeed = Math.max(8, Math.min(22, initialSpeedKts / 14));
+    let currentPitch = 0;
     let currentRoll = 0;
     let currentYaw = 0;
+    let verticalVel = 0;
     let hasLanded = false;
-    let onGround = false;
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
       const planeMesh = airplaneRef.current;
       if (!planeMesh) return;
 
-      const wantsClimb = keys.current.w;
-      const wantsDive = keys.current.s;
+      const k = keys.current;
 
-      if (wantsClimb) currentPitch += 0.024;
-      if (wantsDive) currentPitch -= 0.024;
-      if (!wantsClimb && !wantsDive) {
-        currentPitch *= onGround ? 0.85 : 0.97;
+      if (k.climb) currentPitch += 0.032;
+      if (k.dive) currentPitch -= 0.032;
+      if (!k.climb && !k.dive) currentPitch *= 0.95;
+
+      if (k.left) {
+        currentRoll += 0.03;
+        currentYaw += 0.018;
+      }
+      if (k.right) {
+        currentRoll -= 0.03;
+        currentYaw -= 0.018;
       }
 
-      if (keys.current.a) {
-        currentRoll += 0.026;
-        currentYaw += 0.015;
-      }
-      if (keys.current.d) {
-        currentRoll -= 0.026;
-        currentYaw -= 0.015;
-      }
-
-      const minPitch = onGround ? 0 : -0.55;
-      currentPitch = Math.max(minPitch, Math.min(0.62, currentPitch));
+      currentPitch = Math.max(-0.65, Math.min(0.72, currentPitch));
       currentRoll *= 0.92;
 
-      if (keys.current.arrowup) currentSpeed += 0.45;
-      if (keys.current.arrowdown) currentSpeed -= 0.45;
-      if (keys.current[' ']) currentSpeed *= 0.92;
-      currentSpeed = Math.max(0, Math.min(28, currentSpeed));
+      if (k.up) currentSpeed += 0.5;
+      if (k.down) currentSpeed -= 0.5;
+      if (k.brake) currentSpeed *= 0.92;
+      currentSpeed = Math.max(0, Math.min(30, currentSpeed));
 
       planeMesh.rotation.order = 'YXZ';
       planeMesh.rotation.set(currentPitch, currentYaw, currentRoll);
@@ -309,31 +352,34 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(planeMesh.quaternion);
       planeMesh.position.addScaledVector(forward, currentSpeed * 0.45);
 
-      if (planeMesh.position.y <= 3.2) {
-        const canLiftOff = wantsClimb && currentSpeed >= 5.5 && currentPitch > 0.08;
-        if (!canLiftOff) {
-          planeMesh.position.y = 3.2;
-          if (currentPitch < 0) currentPitch = 0;
-          onGround = true;
-          if (!hasLanded && currentSpeed > 1) {
-            hasLanded = true;
-            setTouchdown(true);
-          }
-        } else {
-          onGround = false;
-          planeMesh.position.y += 0.65;
-        }
-      } else {
-        onGround = false;
+      // Şaquli qalxma/eniş: W basılanda birbaşa lift verir
+      const liftFromPitch = currentPitch * currentSpeed * 0.14;
+      const gravity = currentSpeed < 3 ? 0.35 : 0.04;
+      verticalVel = verticalVel * 0.85 + liftFromPitch - gravity;
+      if (k.climb && currentSpeed >= 2) {
+        verticalVel = Math.max(verticalVel, 0.85);
       }
 
-      if (hasLanded && !onGround && planeMesh.position.y > 22) {
+      planeMesh.position.y += verticalVel;
+
+      if (planeMesh.position.y <= 3.2) {
+        planeMesh.position.y = 3.2;
+        if (verticalVel < 0) verticalVel = 0;
+        if (currentPitch < 0) currentPitch = 0;
+        if (!hasLanded && currentSpeed > 1) {
+          hasLanded = true;
+          setTouchdown(true);
+        }
+      } else if (hasLanded && planeMesh.position.y > 20) {
         hasLanded = false;
         setTouchdown(false);
       }
 
-      setSpeed(Math.round(currentSpeed * 12));
-      setAltitude(Math.round(planeMesh.position.y));
+      frameCount += 1;
+      if (frameCount % 4 === 0) {
+        setSpeed(Math.round(currentSpeed * 12));
+        setAltitude(Math.round(planeMesh.position.y));
+      }
 
       const linePos = airportLine.geometry.attributes.position.array;
       linePos[0] = planeMesh.position.x;
@@ -412,8 +458,11 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
         <div style={{ fontSize: '20px' }}>
           Hündürlük: <span style={{ color: '#38bdf8' }}>{altitude} ft</span>
         </div>
+        <div style={{ marginTop: '6px', fontSize: '12px', color: '#94a3b8' }}>
+          Klaviatura: {debugInput}
+        </div>
         {touchdown && (
-          <div style={{ marginTop: '8px', color: '#4ade80', fontWeight: 'bold' }}>
+          <div style={{ marginTop: '6px', color: '#4ade80', fontWeight: 'bold' }}>
             ✅ Zolağa toxunuş (Touchdown)
           </div>
         )}
