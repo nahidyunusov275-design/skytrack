@@ -21,6 +21,7 @@ const AZ_AIRPORTS = {
   LLK: { name: 'Lənkəran', lat: 38.7464, lon: 48.8180 },
   GBB: { name: 'Qəbələ', lat: 40.8267, lon: 47.7125 },
   ZTU: { name: 'Zaqatala', lat: 41.5622, lon: 46.6672 },
+  FZL: { name: 'Füzuli', lat: 39.5942, lon: 47.1967 },
 };
 
 const STATUS_COLORS = {
@@ -42,10 +43,10 @@ const STATUS_LABELS = {
 };
 
 export default function App() {
-  const [simMode, setSimMode] = useState(false);
   const [simTarget, setSimTarget] = useState(null);
-  
-  // ✅ YENİ: Siqnalı itən hərbi təyyarələrin siyahısı
+  const [simPlane, setSimPlane] = useState(null);
+
+  // Siqnalı itən hərbi təyyarələrin siyahısı
   const [lostMilitaryPlanes, setLostMilitaryPlanes] = useState([]);
 
   const viewerRef = useRef(null);
@@ -89,7 +90,6 @@ export default function App() {
     viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK;
     viewer.clock.shouldAnimate = true;
 
-    // ✅ DƏYİŞİKLİK BURADA EDİLDİ: 1500000 -> 800000
     viewer.camera.setView({
       destination: Cesium.Cartesian3.fromDegrees(49.8671, 40.4093, 800000),
       orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
@@ -132,16 +132,14 @@ export default function App() {
         const currentIds = new Set();
         const now = Cesium.JulianDate.now();
 
-        // ✅ YENİ: Hərbi təyyarələrin siqnal itməsini yoxlayırıq
         const currentMilitary = new Set(data.planes.filter(p => p.is_military).map(p => p.hex));
-        
+
         if (planesMapRef.current.size > 0) {
           planesMapRef.current.forEach((oldPlane, hex) => {
             if (oldPlane.is_military && !currentMilitary.has(hex)) {
-              // Əgər təyyarə artıq siyahıda yoxdursa, onu "itirilmişlər" siyahısına əlavə et
               setLostMilitaryPlanes(prev => {
-                if (prev.some(p => p.hex === hex)) return prev; // Təkrar əlavə etmə
-                
+                if (prev.some(p => p.hex === hex)) return prev;
+
                 const newLost = {
                   hex: oldPlane.hex,
                   callsign: oldPlane.callsign || oldPlane.hex,
@@ -150,7 +148,6 @@ export default function App() {
                   alt: oldPlane.alt,
                   time: new Date().toLocaleTimeString()
                 };
-                // Yalnız son 5 təyyarəni saxla
                 return [newLost, ...prev].slice(0, 5);
               });
             }
@@ -166,10 +163,7 @@ export default function App() {
 
           const headingRad = Cesium.Math.toRadians(plane.heading || 0);
           const altMeters = (typeof plane.alt === 'number' ? plane.alt : 10000) * FEET_TO_METERS;
-          
-          // Hərbi təyyarələr QIRMIZI rəngdə olacaq
           const color = plane.is_military ? Cesium.Color.RED : (STATUS_COLORS[plane.status] || Cesium.Color.CYAN);
-          
           const position = Cesium.Cartesian3.fromDegrees(plane.lon, plane.lat, altMeters);
 
           let entry = entitiesMapRef.current.get(plane.hex);
@@ -292,6 +286,13 @@ export default function App() {
     };
   }, []);
 
+  const handleManagePlane = (plane) => {
+    const airportCode = plane.target_airport || plane.destination || 'GYD';
+    setSimPlane(plane);
+    setSimTarget(airportCode);
+    setSelectedPlane(null);
+  };
+
   return (
     <div className="app-container">
       {!simTarget && (
@@ -304,17 +305,16 @@ export default function App() {
       )}
 
       <div ref={viewerRef} className="cesium-container" />
-      
+
       {!simTarget && (
         <>
           <InboundPanel onPlaneClick={(plane) => { setSelectedPlane(plane); focusOnPlane(plane); }} />
           <LandedPanel />
-          
-          {/* ✅ YENİ: Siqnal İtirən Hərbi Təyyarələr Paneli */}
+
           {lostMilitaryPlanes.length > 0 && (
             <div style={{
               position: 'absolute',
-              bottom: '280px', // "Son Eniş Edənlər" panelinin yuxarısında
+              bottom: '280px',
               right: '20px',
               width: '280px',
               backgroundColor: 'rgba(30, 10, 10, 0.9)',
@@ -357,11 +357,11 @@ export default function App() {
               <p><strong>Sürət:</strong> {selectedPlane.speed ? Math.round(selectedPlane.speed) + ' kts' : '—'}</p>
               <p><strong>İstiqamət:</strong> {selectedPlane.heading != null ? Math.round(selectedPlane.heading) + '°' : '—'}</p>
               <p><strong>Status:</strong> {STATUS_LABELS[selectedPlane.status] || selectedPlane.status || '—'}</p>
-              
+
               {selectedPlane.origin && selectedPlane.destination && (
                 <p><strong>Marşrut:</strong> {selectedPlane.origin} → {selectedPlane.destination}</p>
               )}
-              
+
               {selectedPlane.target_airport && (
                 <p><strong>Hədəf:</strong> {selectedPlane.target_airport} ({selectedPlane.airport_city})</p>
               )}
@@ -372,6 +372,25 @@ export default function App() {
                 <p><strong>ETA:</strong> {selectedPlane.eta_minutes} dəq</p>
               )}
               <p><strong>Koordinat:</strong> {selectedPlane.lat?.toFixed(3)}, {selectedPlane.lon?.toFixed(3)}</p>
+
+              <button
+                type="button"
+                className="manage-btn"
+                style={{
+                  marginTop: '12px',
+                  width: '100%',
+                  padding: '10px 14px',
+                  backgroundColor: '#00b4d8',
+                  color: '#04131c',
+                  border: 'none',
+                  borderRadius: '6px',
+                  fontWeight: 'bold',
+                  cursor: 'pointer',
+                }}
+                onClick={() => handleManagePlane(selectedPlane)}
+              >
+                🎮 İdarə et
+              </button>
             </div>
           )}
         </>
@@ -379,9 +398,13 @@ export default function App() {
 
       {simTarget && (
         <div className="simulator-overlay">
-          <SimulatorView 
-            targetAirport={simTarget} 
-            onExit={() => setSimTarget(null)} 
+          <SimulatorView
+            targetAirport={simTarget}
+            plane={simPlane}
+            onExit={() => {
+              setSimTarget(null);
+              setSimPlane(null);
+            }}
           />
         </div>
       )}
