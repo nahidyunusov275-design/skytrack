@@ -30,31 +30,26 @@ function createAircraftMesh(accentColor) {
     metalness: 0.8,
   });
 
-  // Gövdə (-Z burun, +Z quyruq)
   const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.2, 16, 24), hullMat);
   fuselage.rotation.x = Math.PI / 2;
   fuselage.castShadow = true;
   group.add(fuselage);
 
-  // Burun konusu
   const nose = new THREE.Mesh(new THREE.ConeGeometry(1.4, 4.2, 24), hullMat);
   nose.rotation.x = -Math.PI / 2;
   nose.position.set(0, 0, -10.1);
   nose.castShadow = true;
   group.add(nose);
 
-  // Kokpit şüşəsi
   const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.9, 3.2), glassMat);
   canopy.position.set(0, 1.15, -6.2);
   group.add(canopy);
 
-  // Əsas qanadlar
   const wings = new THREE.Mesh(new THREE.BoxGeometry(24, 0.35, 4.2), hullMat);
   wings.position.set(0, -0.1, -0.8);
   wings.castShadow = true;
   group.add(wings);
 
-  // Qanad ucu zolaqları
   const leftTip = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.42, 4.2), trimMat);
   leftTip.position.set(-11.4, -0.1, -0.8);
   group.add(leftTip);
@@ -63,18 +58,15 @@ function createAircraftMesh(accentColor) {
   rightTip.position.set(11.4, -0.1, -0.8);
   group.add(rightTip);
 
-  // Arxa stabilizatorlar
   const hStab = new THREE.Mesh(new THREE.BoxGeometry(9, 0.25, 2.2), hullMat);
   hStab.position.set(0, 0.4, 6.8);
   group.add(hStab);
 
-  // Şaquli quyruq (kil)
   const vTail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.8, 3.4), trimMat);
   vTail.position.set(0, 2.5, 6.4);
   vTail.castShadow = true;
   group.add(vTail);
 
-  // Naviqasiya işıqları (sol qırmızı, sağ yaşıl)
   const redLight = new THREE.Mesh(
     new THREE.SphereGeometry(0.32, 10, 10),
     new THREE.MeshBasicMaterial({ color: 0xff3b30 })
@@ -95,7 +87,6 @@ function createAircraftMesh(accentColor) {
 function createRunwayGroup(length, accentColor) {
   const runwayGroup = new THREE.Group();
 
-  // Zolaq səthi
   const asphalt = new THREE.Mesh(
     new THREE.PlaneGeometry(46, length),
     new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.9 })
@@ -104,7 +95,6 @@ function createRunwayGroup(length, accentColor) {
   asphalt.position.set(0, 0.12, -length / 2 + 120);
   runwayGroup.add(asphalt);
 
-  // Mərkəz qırıq xətləri
   const dashGeo = new THREE.PlaneGeometry(1.4, 26);
   const dashMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
   for (let z = 80; z > -length + 140; z -= 55) {
@@ -114,7 +104,6 @@ function createRunwayGroup(length, accentColor) {
     runwayGroup.add(dash);
   }
 
-  // Kənar işıq zolağı
   const edgeMat = new THREE.MeshBasicMaterial({ color: accentColor });
   for (const side of [-21, 21]) {
     const edge = new THREE.Mesh(new THREE.PlaneGeometry(1.2, length), edgeMat);
@@ -123,7 +112,6 @@ function createRunwayGroup(length, accentColor) {
     runwayGroup.add(edge);
   }
 
-  // Yanaşma işıqları (ALS)
   const lightGeo = new THREE.SphereGeometry(1.5, 8, 8);
   const lightMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
   for (let i = 1; i <= 8; i++) {
@@ -140,6 +128,7 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
   const [cameraMode, setCameraMode] = useState('chase');
   const [isNight, setIsNight] = useState(false);
   const [touchdown, setTouchdown] = useState(false);
+  const [resetTick, setResetTick] = useState(0);
 
   const meta = AIRPORT_META[targetAirport] || AIRPORT_META.GYD;
 
@@ -161,6 +150,7 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
     d: false,
     arrowup: false,
     arrowdown: false,
+    ' ': false,
   });
 
   const groundTextureUrl = '/images/airports/gbb_ground.jpg';
@@ -172,7 +162,11 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
       const key = e.key.toLowerCase();
       if (Object.prototype.hasOwnProperty.call(keys.current, key)) {
         keys.current[key] = true;
-        if (key.startsWith('arrow')) e.preventDefault();
+        if (key.startsWith('arrow') || key === ' ') e.preventDefault();
+      }
+      if (key === 'r') {
+        setTouchdown(false);
+        setResetTick((t) => t + 1);
       }
     };
     const handleKeyUp = (e) => {
@@ -247,7 +241,6 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
     terminalSprite.position.set(140, 55, -360);
     scene.add(terminalSprite);
 
-    // Hədəf beacon sütunu
     const beacon = new THREE.Mesh(
       new THREE.CylinderGeometry(1.4, 1.4, 140, 12),
       new THREE.MeshBasicMaterial({ color: meta.accent, transparent: true, opacity: 0.55 })
@@ -255,13 +248,11 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
     beacon.position.set(0, 70, -meta.runwayLength + 160);
     scene.add(beacon);
 
-    // Təyyarə
     const airplaneGroup = createAircraftMesh(meta.accent);
     airplaneGroup.position.set(0, initialAltFt, 260);
     scene.add(airplaneGroup);
     airplaneRef.current = airplaneGroup;
 
-    // İstiqamət xətti
     const lineGeometry = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(0, initialAltFt, 260),
       beacon.position.clone(),
@@ -273,33 +264,43 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
     scene.add(airportLine);
 
     let animationFrameId;
-    let currentSpeed = Math.max(4, Math.min(22, initialSpeedKts / 14));
-    let currentPitch = -0.03;
+    let currentSpeed = Math.max(6, Math.min(22, initialSpeedKts / 14));
+    let currentPitch = -0.02;
     let currentRoll = 0;
     let currentYaw = 0;
     let hasLanded = false;
+    let onGround = false;
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
       const planeMesh = airplaneRef.current;
       if (!planeMesh) return;
 
-      if (keys.current.w) currentPitch += 0.018;
-      if (keys.current.s) currentPitch -= 0.018;
+      const wantsClimb = keys.current.w;
+      const wantsDive = keys.current.s;
+
+      if (wantsClimb) currentPitch += 0.024;
+      if (wantsDive) currentPitch -= 0.024;
+      if (!wantsClimb && !wantsDive) {
+        currentPitch *= onGround ? 0.85 : 0.97;
+      }
+
       if (keys.current.a) {
-        currentRoll += 0.025;
-        currentYaw += 0.014;
+        currentRoll += 0.026;
+        currentYaw += 0.015;
       }
       if (keys.current.d) {
-        currentRoll -= 0.025;
-        currentYaw -= 0.014;
+        currentRoll -= 0.026;
+        currentYaw -= 0.015;
       }
 
-      currentPitch = Math.max(-0.55, Math.min(0.55, currentPitch));
-      currentRoll *= 0.93;
+      const minPitch = onGround ? 0 : -0.55;
+      currentPitch = Math.max(minPitch, Math.min(0.62, currentPitch));
+      currentRoll *= 0.92;
 
-      if (keys.current.arrowup) currentSpeed += 0.35;
-      if (keys.current.arrowdown) currentSpeed -= 0.35;
+      if (keys.current.arrowup) currentSpeed += 0.45;
+      if (keys.current.arrowdown) currentSpeed -= 0.45;
+      if (keys.current[' ']) currentSpeed *= 0.92;
       currentSpeed = Math.max(0, Math.min(28, currentSpeed));
 
       planeMesh.rotation.order = 'YXZ';
@@ -309,12 +310,26 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
       planeMesh.position.addScaledVector(forward, currentSpeed * 0.45);
 
       if (planeMesh.position.y <= 3.2) {
-        planeMesh.position.y = 3.2;
-        if (currentPitch < 0) currentPitch = 0;
-        if (!hasLanded && currentSpeed > 1) {
-          hasLanded = true;
-          setTouchdown(true);
+        const canLiftOff = wantsClimb && currentSpeed >= 5.5 && currentPitch > 0.08;
+        if (!canLiftOff) {
+          planeMesh.position.y = 3.2;
+          if (currentPitch < 0) currentPitch = 0;
+          onGround = true;
+          if (!hasLanded && currentSpeed > 1) {
+            hasLanded = true;
+            setTouchdown(true);
+          }
+        } else {
+          onGround = false;
+          planeMesh.position.y += 0.65;
         }
+      } else {
+        onGround = false;
+      }
+
+      if (hasLanded && !onGround && planeMesh.position.y > 22) {
+        hasLanded = false;
+        setTouchdown(false);
       }
 
       setSpeed(Math.round(currentSpeed * 12));
@@ -358,7 +373,7 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
       window.removeEventListener('resize', handleResize);
       renderer.dispose();
     };
-  }, [cameraMode, isNight, initialAltFt, initialSpeedKts, meta.accent, meta.runwayLength]);
+  }, [cameraMode, isNight, initialAltFt, initialSpeedKts, meta.accent, meta.runwayLength, resetTick]);
 
   const activeCallsign = plane?.callsign || plane?.hex || 'Sərbəst uçuş';
 
@@ -422,9 +437,11 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
         <div><b>W / S</b> - Burnu qaldır / Aşağı sal</div>
         <div><b>A / D</b> - Sağa / Sola dön</div>
         <div><b>↑ / ↓</b> - Sürəti artır / Azalt</div>
+        <div><b>Space</b> - Əyləc</div>
+        <div><b>R</b> - Yenidən yanaşma</div>
       </div>
 
-      <div style={{ position: 'absolute', top: 20, left: 20, zIndex: 10 }}>
+      <div style={{ position: 'absolute', top: 20, left: 20, zIndex: 10, display: 'flex', gap: '8px' }}>
         <button
           onClick={onExit}
           style={{
@@ -438,6 +455,23 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
           }}
         >
           ❌ Simulyatordan Çıx
+        </button>
+        <button
+          onClick={() => {
+            setTouchdown(false);
+            setResetTick((t) => t + 1);
+          }}
+          style={{
+            padding: '10px 14px',
+            backgroundColor: '#0284c7',
+            color: 'white',
+            border: 'none',
+            borderRadius: '6px',
+            cursor: 'pointer',
+            fontWeight: 'bold',
+          }}
+        >
+          ↻ Sıfırla
         </button>
       </div>
 
