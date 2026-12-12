@@ -25,30 +25,21 @@ function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
       const model = gltf.scene;
       model.name = 'gyd_terminal_glb';
 
-      const rawBox = new THREE.Box3().setFromObject(model);
-      const rawSize = new THREE.Vector3();
-      rawBox.getSize(rawSize);
-
-      if (rawSize.z > rawSize.y * 2.5 && rawSize.x > rawSize.y * 2.5) {
-        model.rotation.x = -Math.PI / 2;
-        model.updateMatrixWorld(true);
-      }
-
       const box = new THREE.Box3().setFromObject(model);
       const size = new THREE.Vector3();
       box.getSize(size);
 
-      const maxFootprint = Math.max(size.x, size.z) || 1;
-      const scale = 280 / maxFootprint;
+      const maxDim = Math.max(size.x, size.z) || 1;
+      const scale = 260 / maxDim;
       model.scale.setScalar(scale);
 
       model.updateMatrixWorld(true);
       const scaledBox = new THREE.Box3().setFromObject(model);
 
       model.position.set(
-        runwayWidth / 2 + 235,
-        -scaledBox.min.y + 0.25,
-        centerZ + 75
+        runwayWidth / 2 + 190,
+        -scaledBox.min.y + 0.2,
+        centerZ + 70
       );
 
       model.traverse((obj) => {
