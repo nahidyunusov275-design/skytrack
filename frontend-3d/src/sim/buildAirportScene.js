@@ -71,70 +71,47 @@ function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
   );
 }
 
-function bakeHorizontalLayout(root) {
-  root.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(root);
-  const size = new THREE.Vector3();
-  box.getSize(size);
-
-  // Ən kiçik ölçünü Y (hündürlük) etmək üçün geometriyanı birbaşa çeviririk
-  const rotMatrix = new THREE.Matrix4();
-  if (size.y >= size.x && size.y >= size.z) {
-    rotMatrix.makeRotationX(-Math.PI / 2);
-  } else if (size.z >= size.x && size.z >= size.y) {
-    rotMatrix.makeRotationX(-Math.PI / 2);
-  } else {
-    rotMatrix.makeRotationZ(Math.PI / 2);
-  }
-
-  root.traverse((obj) => {
-    if (obj.isMesh && obj.geometry) {
-      obj.geometry.applyMatrix4(rotMatrix);
-      obj.geometry.computeBoundingBox();
-      obj.geometry.computeBoundingSphere();
-    }
-  });
-
-  root.rotation.set(0, 0, 0);
-  root.updateMatrixWorld(true);
-}
-
 function attachGydLayoutBackdrop(group, centerZ, runwayWidth, enabled, state) {
   if (!enabled) return;
 
   const loader = new GLTFLoader();
 
   loader.load(
-    '/models/gyd_layout.glb?v=4',
+    `/models/gyd_layout.glb?t=${Date.now()}`,
     (gltf) => {
       if (state.disposed) {
         disposeObject3D(gltf.scene);
         return;
       }
 
+      const rawModel = gltf.scene;
+
+      rawModel.traverse((obj) => {
+        obj.rotation.set(0, 0, 0);
+        obj.quaternion.identity();
+        obj.updateMatrix();
+      });
+
       const wrapper = new THREE.Group();
       wrapper.name = 'gyd_layout_backdrop';
+      wrapper.add(rawModel);
 
-      const rawModel = gltf.scene;
-      bakeHorizontalLayout(rawModel);
+      wrapper.rotation.x = -Math.PI / 2;
+      wrapper.updateMatrixWorld(true);
 
-      const box = new THREE.Box3().setFromObject(rawModel);
+      const box = new THREE.Box3().setFromObject(wrapper);
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
       box.getSize(size);
       box.getCenter(center);
 
-      rawModel.position.set(-center.x, -box.min.y, -center.z);
-      wrapper.add(rawModel);
-
-      const maxFootprint = Math.max(size.x, size.z) || 1;
+      const maxFootprint = Math.max(size.x, size.y, size.z) || 1;
       const scale = 2200 / maxFootprint;
       wrapper.scale.setScalar(scale);
 
       wrapper.updateMatrixWorld(true);
       const scaledBox = new THREE.Box3().setFromObject(wrapper);
 
-      // Zolaqdan və terminaldan kənarda, yerin üstündə/bir az altında düz oturduruq
       wrapper.position.set(
         runwayWidth / 2 + 1650,
         -scaledBox.min.y - 2.0,
