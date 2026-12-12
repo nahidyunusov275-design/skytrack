@@ -12,26 +12,43 @@ function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
   loader.load(
     '/models/gyd_terminal.glb',
     (gltf) => {
-      fallbackTerminal.visible = false;
+      if (fallbackTerminal) {
+        group.remove(fallbackTerminal);
+        fallbackTerminal.geometry?.dispose();
+        if (Array.isArray(fallbackTerminal.material)) {
+          fallbackTerminal.material.forEach((m) => m?.dispose());
+        } else {
+          fallbackTerminal.material?.dispose();
+        }
+      }
 
       const model = gltf.scene;
       model.name = 'gyd_terminal_glb';
+
+      const rawBox = new THREE.Box3().setFromObject(model);
+      const rawSize = new THREE.Vector3();
+      rawBox.getSize(rawSize);
+
+      if (rawSize.z > rawSize.y * 2.5 && rawSize.x > rawSize.y * 2.5) {
+        model.rotation.x = -Math.PI / 2;
+        model.updateMatrixWorld(true);
+      }
 
       const box = new THREE.Box3().setFromObject(model);
       const size = new THREE.Vector3();
       box.getSize(size);
 
-      const maxDim = Math.max(size.x, size.z) || 1;
-      const scale = 260 / maxDim;
+      const maxFootprint = Math.max(size.x, size.z) || 1;
+      const scale = 280 / maxFootprint;
       model.scale.setScalar(scale);
 
       model.updateMatrixWorld(true);
       const scaledBox = new THREE.Box3().setFromObject(model);
 
       model.position.set(
-        runwayWidth / 2 + 175,
-        -scaledBox.min.y + 0.2,
-        centerZ + 70
+        runwayWidth / 2 + 235,
+        -scaledBox.min.y + 0.25,
+        centerZ + 75
       );
 
       model.traverse((obj) => {
@@ -46,7 +63,7 @@ function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
     undefined,
     (err) => {
       console.warn('GYD GLB yüklənmədi, fallback terminal qalır:', err);
-      fallbackTerminal.visible = true;
+      if (fallbackTerminal) fallbackTerminal.visible = true;
     }
   );
 }
@@ -59,7 +76,7 @@ export function buildAirportScene(scene, profile, isNight) {
 
   const groundTex = createGroundTexture(profile.groundColor, isNight);
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(9000, 9000),
+    new THREE.PlaneGeometry(12000, 12000),
     new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95 })
   );
   ground.rotation.x = -Math.PI / 2;
@@ -68,19 +85,19 @@ export function buildAirportScene(scene, profile, isNight) {
 
   if (profile.terrain === 'coastal') {
     const sea = new THREE.Mesh(
-      new THREE.PlaneGeometry(9000, 3200),
+      new THREE.PlaneGeometry(3600, 12000),
       new THREE.MeshStandardMaterial({
         color: profile.seaColor,
         roughness: 0.25,
-        metalness: 0.5,
+        metalness: 0.45,
       })
     );
     sea.rotation.x = -Math.PI / 2;
-    sea.position.set(1900, 0.05, -900);
+    sea.position.set(2950, 0.08, -900);
     group.add(sea);
   }
 
-  const peakCount = 42;
+  const peakCount = 48;
   const peakGeo = new THREE.ConeGeometry(1, 1, 7);
   const peakMat = new THREE.MeshStandardMaterial({
     color: isNight ? 0x1e293b : profile.terrain === 'mountain' ? 0x5c6b5a : 0x7c7865,
@@ -90,10 +107,13 @@ export function buildAirportScene(scene, profile, isNight) {
   const dummy = new THREE.Object3D();
   for (let i = 0; i < peakCount; i++) {
     const angle = (i / peakCount) * Math.PI * 2;
-    const radius = 1550 + (i % 4) * 320;
+    const radius = 1850 + (i % 4) * 360;
     const h = profile.mountainHeight * (0.45 + ((i * 17) % 10) / 12);
-    const w = 240 + ((i * 31) % 260);
-    dummy.position.set(Math.cos(angle) * radius, h * 0.45, Math.sin(angle) * radius - 400);
+    const w = 260 + ((i * 31) % 280);
+    const px = Math.cos(angle) * radius;
+    const pz = Math.sin(angle) * radius - 450;
+    const clampedX = profile.terrain === 'coastal' && px > 1100 ? px - 2200 : px;
+    dummy.position.set(clampedX, h * 0.45, pz);
     dummy.scale.set(w, h, w);
     dummy.updateMatrix();
     peaks.setMatrixAt(i, dummy.matrix);
@@ -106,7 +126,7 @@ export function buildAirportScene(scene, profile, isNight) {
     new THREE.MeshStandardMaterial({ map: rwyTex, roughness: 0.85 })
   );
   runway.rotation.x = -Math.PI / 2;
-  runway.position.set(0, 0.14, centerZ);
+  runway.position.set(0, 0.16, centerZ);
   runway.receiveShadow = true;
   group.add(runway);
 
@@ -141,7 +161,7 @@ export function buildAirportScene(scene, profile, isNight) {
     new THREE.BoxGeometry(terminalWidth, 34, 68),
     new THREE.MeshStandardMaterial({ map: termFacade, roughness: 0.45, metalness: 0.2 })
   );
-  terminal.position.set(wid / 2 + 125, 17, centerZ + 80);
+  terminal.position.set(wid / 2 + 150, 17, centerZ + 80);
   terminal.castShadow = true;
   group.add(terminal);
 
@@ -169,7 +189,7 @@ export function buildAirportScene(scene, profile, isNight) {
     cab.position.y = 82;
     tower.add(cab);
 
-    tower.position.set(wid / 2 + 72, 0, centerZ + 180);
+    tower.position.set(wid / 2 + 125, 0, centerZ + 360);
     group.add(tower);
   }
 

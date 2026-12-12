@@ -96,13 +96,13 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
     const scene = new THREE.Scene();
     const skyColor = isNight ? 0x071022 : 0x7cc4f8;
     scene.background = new THREE.Color(skyColor);
-    scene.fog = new THREE.FogExp2(skyColor, isNight ? 0.00065 : 0.00038);
+    scene.fog = new THREE.FogExp2(skyColor, isNight ? 0.00038 : 0.00022);
 
     const camera = new THREE.PerspectiveCamera(
       60,
       window.innerWidth / window.innerHeight,
       0.2,
-      14000
+      16000
     );
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -110,14 +110,21 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = isNight ? 1.15 : 1.0;
+    renderer.toneMappingExposure = isNight ? 1.15 : 1.02;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, isNight ? 0.38 : 0.85);
+    const hemiLight = new THREE.HemisphereLight(
+      isNight ? 0x38bdf8 : 0xbae6fd,
+      isNight ? 0x0f172a : 0x57534e,
+      isNight ? 0.45 : 0.85
+    );
+    scene.add(hemiLight);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, isNight ? 0.25 : 0.45);
     scene.add(ambientLight);
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, isNight ? 0.55 : 1.2);
+    const dirLight = new THREE.DirectionalLight(0xffffff, isNight ? 0.65 : 1.35);
     dirLight.position.set(180, 320, 140);
     dirLight.castShadow = true;
     scene.add(dirLight);
@@ -192,9 +199,8 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
 
       const targetClimbRate = currentPitch * currentSpeed * 0.42;
       const gravity = currentSpeed < 30 ? 18 : 2.5;
-      const desiredVel = k.climb && currentSpeed >= 18
-        ? Math.max(targetClimbRate, 18)
-        : targetClimbRate - gravity;
+      const desiredVel =
+        k.climb && currentSpeed >= 18 ? Math.max(targetClimbRate, 18) : targetClimbRate - gravity;
       verticalVel += (desiredVel - verticalVel) * Math.min(1, 3.2 * dt);
 
       planeMesh.position.y += verticalVel * dt;
@@ -263,7 +269,7 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
       window.removeEventListener('resize', handleResize);
       renderer.dispose();
     };
-  }, [cameraMode, isNight, initialAltFt, initialSpeedKts, profile, resetTick]);
+  }, [cameraMode, isNight, initialAltFt, initialSpeedKts, profile.code, resetTick]);
 
   const activeCallsign = plane?.callsign || plane?.hex || 'Sərbəst uçuş';
 
