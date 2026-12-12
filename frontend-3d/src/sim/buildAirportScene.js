@@ -71,13 +71,28 @@ function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
   );
 }
 
+function flattenLayoutObject(root) {
+  const box = new THREE.Box3().setFromObject(root);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+
+  // Ən nazik ölçünü (adətən qalınlıq/hündürlük) Y oxuna gətirməyə çalışırıq
+  if (size.y > size.x && size.y > size.z) {
+    root.rotation.x = -Math.PI / 2;
+    root.updateMatrixWorld(true);
+  } else if (size.z > size.x && size.z > size.y) {
+    root.rotation.x = -Math.PI / 2;
+    root.updateMatrixWorld(true);
+  }
+}
+
 function attachGydLayoutBackdrop(group, centerZ, runwayWidth, enabled, state) {
   if (!enabled) return;
 
   const loader = new GLTFLoader();
 
   loader.load(
-    '/models/gyd_layout.glb?v=2',
+    '/models/gyd_layout.glb?v=3',
     (gltf) => {
       if (state.disposed) {
         disposeObject3D(gltf.scene);
@@ -87,12 +102,21 @@ function attachGydLayoutBackdrop(group, centerZ, runwayWidth, enabled, state) {
       const wrapper = new THREE.Group();
       wrapper.name = 'gyd_layout_backdrop';
 
-      const pivot = new THREE.Group();
       const rawModel = gltf.scene;
+      rawModel.updateMatrixWorld(true);
 
-      // Bəzi GLB-lərdə daxili mesh/node-lar dik olur; pivot-u üfüqi yatırırıq
+      // Əgər model Z-up (divar kimi) gəlirsə, yatırırıq
+      const initialBox = new THREE.Box3().setFromObject(rawModel);
+      const initialSize = new THREE.Vector3();
+      initialBox.getSize(initialSize);
+
+      if (initialSize.y >= Math.min(initialSize.x, initialSize.z) * 0.8) {
+        flattenLayoutObject(rawModel);
+      }
+
+      // Bəzi GLB-lərdə mesh-lərin öz rotation-u olur; ən böyük 2 ölçünü üfüqi saxlamaq üçün yoxla
+      const pivot = new THREE.Group();
       pivot.add(rawModel);
-      pivot.rotation.x = -Math.PI / 2;
       wrapper.add(pivot);
 
       wrapper.updateMatrixWorld(true);
@@ -102,23 +126,22 @@ function attachGydLayoutBackdrop(group, centerZ, runwayWidth, enabled, state) {
       box.getSize(size);
       box.getCenter(center);
 
-      // Ən böyük 2 ölçünü (x, z) üfüqi plan kimi götürürük
-      const dims = [size.x, size.y, size.z].sort((a, b) => b - a);
-      const maxFootprint = dims[0] || 1;
+      console.info('GYD layout size:', size, 'center:', center);
+
+      const maxFootprint = Math.max(size.x, size.z, size.y) || 1;
       const scale = 1800 / maxFootprint;
 
-      // Pivot-u mərkəzləşdirib miqyaslayırıq
       pivot.position.set(-center.x, -center.y, -center.z);
       wrapper.scale.setScalar(scale);
 
       wrapper.updateMatrixWorld(true);
       const scaledBox = new THREE.Box3().setFromObject(wrapper);
 
-      // Zolağın qarşısını kəsməsin deyə sağ-arxa tərəfdə, yer səviyyəsinə yaxın qoyuruq
+      // Zolaqdan kənarda, yerə oturmuş vəziyyətdə
       wrapper.position.set(
-        runwayWidth / 2 + 1250,
-        -scaledBox.min.y - 2.5,
-        centerZ - 650
+        runwayWidth / 2 + 1600,
+        -scaledBox.min.y - 3,
+        centerZ - 900
       );
 
       const cloneMat = (m) => {
