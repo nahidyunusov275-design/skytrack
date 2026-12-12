@@ -1,0 +1,194 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  createGroundTexture,
+  createRunwayTexture,
+  createTerminalFacadeTexture,
+} from './textures';
+
+function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
+  const loader = new GLTFLoader();
+
+  loader.load(
+    '/models/gyd_terminal.glb',
+    (gltf) => {
+      fallbackTerminal.visible = false;
+
+      const model = gltf.scene;
+      model.name = 'gyd_terminal_glb';
+
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+
+      const maxDim = Math.max(size.x, size.z) || 1;
+      const scale = 260 / maxDim;
+      model.scale.setScalar(scale);
+
+      model.updateMatrixWorld(true);
+      const scaledBox = new THREE.Box3().setFromObject(model);
+
+      model.position.set(
+        runwayWidth / 2 + 175,
+        -scaledBox.min.y + 0.2,
+        centerZ + 70
+      );
+
+      model.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+        }
+      });
+
+      group.add(model);
+    },
+    undefined,
+    (err) => {
+      console.warn('GYD GLB yüklənmədi, fallback terminal qalır:', err);
+      fallbackTerminal.visible = true;
+    }
+  );
+}
+
+export function buildAirportScene(scene, profile, isNight) {
+  const group = new THREE.Group();
+  const len = profile.runwayLength;
+  const wid = profile.runwayWidth;
+  const centerZ = -len / 2 + 120;
+
+  const groundTex = createGroundTexture(profile.groundColor, isNight);
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(9000, 9000),
+    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  group.add(ground);
+
+  if (profile.terrain === 'coastal') {
+    const sea = new THREE.Mesh(
+      new THREE.PlaneGeometry(9000, 3200),
+      new THREE.MeshStandardMaterial({
+        color: profile.seaColor,
+        roughness: 0.25,
+        metalness: 0.5,
+      })
+    );
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.set(1900, 0.05, -900);
+    group.add(sea);
+  }
+
+  const peakCount = 42;
+  const peakGeo = new THREE.ConeGeometry(1, 1, 7);
+  const peakMat = new THREE.MeshStandardMaterial({
+    color: isNight ? 0x1e293b : profile.terrain === 'mountain' ? 0x5c6b5a : 0x7c7865,
+    roughness: 0.95,
+  });
+  const peaks = new THREE.InstancedMesh(peakGeo, peakMat, peakCount);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < peakCount; i++) {
+    const angle = (i / peakCount) * Math.PI * 2;
+    const radius = 1550 + (i % 4) * 320;
+    const h = profile.mountainHeight * (0.45 + ((i * 17) % 10) / 12);
+    const w = 240 + ((i * 31) % 260);
+    dummy.position.set(Math.cos(angle) * radius, h * 0.45, Math.sin(angle) * radius - 400);
+    dummy.scale.set(w, h, w);
+    dummy.updateMatrix();
+    peaks.setMatrixAt(i, dummy.matrix);
+  }
+  group.add(peaks);
+
+  const rwyTex = createRunwayTexture(profile.headingLabel);
+  const runway = new THREE.Mesh(
+    new THREE.PlaneGeometry(wid, len),
+    new THREE.MeshStandardMaterial({ map: rwyTex, roughness: 0.85 })
+  );
+  runway.rotation.x = -Math.PI / 2;
+  runway.position.set(0, 0.14, centerZ);
+  runway.receiveShadow = true;
+  group.add(runway);
+
+  const edgeCount = Math.floor(len / 36) * 2;
+  const edgeGeo = new THREE.SphereGeometry(1.1, 6, 6);
+  const edgeMat = new THREE.MeshBasicMaterial({ color: isNight ? profile.accent : 0xfef08a });
+  const edgeLights = new THREE.InstancedMesh(edgeGeo, edgeMat, edgeCount);
+  let idx = 0;
+  for (let z = 110; z > -len + 120; z -= 36) {
+    for (const side of [-wid / 2 - 2, wid / 2 + 2]) {
+      dummy.position.set(side, 1.3, z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      edgeLights.setMatrixAt(idx++, dummy.matrix);
+    }
+  }
+  group.add(edgeLights);
+
+  const papiColors = [0xffffff, 0xffffff, 0xef4444, 0xef4444];
+  papiColors.forEach((col, i) => {
+    const lamp = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 1.2, 2.6),
+      new THREE.MeshBasicMaterial({ color: col })
+    );
+    lamp.position.set(-wid / 2 - 14, 1.4, -220 - i * 8);
+    group.add(lamp);
+  });
+
+  const termFacade = createTerminalFacadeTexture(profile.code, isNight);
+  const terminalWidth = profile.terminalStyle === 'modern' ? 250 : 170;
+  const terminal = new THREE.Mesh(
+    new THREE.BoxGeometry(terminalWidth, 34, 68),
+    new THREE.MeshStandardMaterial({ map: termFacade, roughness: 0.45, metalness: 0.2 })
+  );
+  terminal.position.set(wid / 2 + 125, 17, centerZ + 80);
+  terminal.castShadow = true;
+  group.add(terminal);
+
+  if (profile.code === 'GYD') {
+    attachGydTerminalModel(group, terminal, centerZ, wid);
+  }
+
+  if (profile.hasTower) {
+    const tower = new THREE.Group();
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(6, 9, 76, 12),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 })
+    );
+    shaft.position.y = 38;
+    tower.add(shaft);
+
+    const cab = new THREE.Mesh(
+      new THREE.CylinderGeometry(13, 10, 14, 12),
+      new THREE.MeshStandardMaterial({
+        color: isNight ? 0x38bdf8 : 0x0f172a,
+        emissive: isNight ? 0x0284c7 : 0x000000,
+        emissiveIntensity: isNight ? 0.9 : 0,
+      })
+    );
+    cab.position.y = 82;
+    tower.add(cab);
+
+    tower.position.set(wid / 2 + 72, 0, centerZ + 180);
+    group.add(tower);
+  }
+
+  for (let i = 0; i < profile.hangars; i++) {
+    const hangar = new THREE.Mesh(
+      new THREE.BoxGeometry(56, 20, 44),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 })
+    );
+    hangar.position.set(-wid / 2 - 95, 10, centerZ - 120 + i * 95);
+    group.add(hangar);
+  }
+
+  const beacon = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.4, 1.4, 150, 12),
+    new THREE.MeshBasicMaterial({ color: profile.accent, transparent: true, opacity: 0.48 })
+  );
+  beacon.position.set(0, 75, -len + 160);
+  group.add(beacon);
+
+  scene.add(group);
+  return { group, beacon };
+}
