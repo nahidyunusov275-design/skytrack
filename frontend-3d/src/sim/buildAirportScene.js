@@ -71,19 +71,32 @@ function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
   );
 }
 
-function flattenLayoutObject(root) {
+function bakeHorizontalLayout(root) {
+  root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const size = new THREE.Vector3();
   box.getSize(size);
 
-  // Ən nazik ölçünü (adətən qalınlıq/hündürlük) Y oxuna gətirməyə çalışırıq
-  if (size.y > size.x && size.y > size.z) {
-    root.rotation.x = -Math.PI / 2;
-    root.updateMatrixWorld(true);
-  } else if (size.z > size.x && size.z > size.y) {
-    root.rotation.x = -Math.PI / 2;
-    root.updateMatrixWorld(true);
+  // Ən kiçik ölçünü Y (hündürlük) etmək üçün geometriyanı birbaşa çeviririk
+  const rotMatrix = new THREE.Matrix4();
+  if (size.y >= size.x && size.y >= size.z) {
+    rotMatrix.makeRotationX(-Math.PI / 2);
+  } else if (size.z >= size.x && size.z >= size.y) {
+    rotMatrix.makeRotationX(-Math.PI / 2);
+  } else {
+    rotMatrix.makeRotationZ(Math.PI / 2);
   }
+
+  root.traverse((obj) => {
+    if (obj.isMesh && obj.geometry) {
+      obj.geometry.applyMatrix4(rotMatrix);
+      obj.geometry.computeBoundingBox();
+      obj.geometry.computeBoundingSphere();
+    }
+  });
+
+  root.rotation.set(0, 0, 0);
+  root.updateMatrixWorld(true);
 }
 
 function attachGydLayoutBackdrop(group, centerZ, runwayWidth, enabled, state) {
@@ -92,7 +105,7 @@ function attachGydLayoutBackdrop(group, centerZ, runwayWidth, enabled, state) {
   const loader = new GLTFLoader();
 
   loader.load(
-    '/models/gyd_layout.glb?v=3',
+    '/models/gyd_layout.glb?v=4',
     (gltf) => {
       if (state.disposed) {
         disposeObject3D(gltf.scene);
@@ -103,45 +116,29 @@ function attachGydLayoutBackdrop(group, centerZ, runwayWidth, enabled, state) {
       wrapper.name = 'gyd_layout_backdrop';
 
       const rawModel = gltf.scene;
-      rawModel.updateMatrixWorld(true);
+      bakeHorizontalLayout(rawModel);
 
-      // Əgər model Z-up (divar kimi) gəlirsə, yatırırıq
-      const initialBox = new THREE.Box3().setFromObject(rawModel);
-      const initialSize = new THREE.Vector3();
-      initialBox.getSize(initialSize);
-
-      if (initialSize.y >= Math.min(initialSize.x, initialSize.z) * 0.8) {
-        flattenLayoutObject(rawModel);
-      }
-
-      // Bəzi GLB-lərdə mesh-lərin öz rotation-u olur; ən böyük 2 ölçünü üfüqi saxlamaq üçün yoxla
-      const pivot = new THREE.Group();
-      pivot.add(rawModel);
-      wrapper.add(pivot);
-
-      wrapper.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(pivot);
+      const box = new THREE.Box3().setFromObject(rawModel);
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
       box.getSize(size);
       box.getCenter(center);
 
-      console.info('GYD layout size:', size, 'center:', center);
+      rawModel.position.set(-center.x, -box.min.y, -center.z);
+      wrapper.add(rawModel);
 
-      const maxFootprint = Math.max(size.x, size.z, size.y) || 1;
-      const scale = 1800 / maxFootprint;
-
-      pivot.position.set(-center.x, -center.y, -center.z);
+      const maxFootprint = Math.max(size.x, size.z) || 1;
+      const scale = 2200 / maxFootprint;
       wrapper.scale.setScalar(scale);
 
       wrapper.updateMatrixWorld(true);
       const scaledBox = new THREE.Box3().setFromObject(wrapper);
 
-      // Zolaqdan kənarda, yerə oturmuş vəziyyətdə
+      // Zolaqdan və terminaldan kənarda, yerin üstündə/bir az altında düz oturduruq
       wrapper.position.set(
-        runwayWidth / 2 + 1600,
-        -scaledBox.min.y - 3,
-        centerZ - 900
+        runwayWidth / 2 + 1650,
+        -scaledBox.min.y - 2.0,
+        centerZ - 1100
       );
 
       const cloneMat = (m) => {
