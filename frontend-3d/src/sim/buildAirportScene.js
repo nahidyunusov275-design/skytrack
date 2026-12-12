@@ -87,24 +87,31 @@ function attachGydLayoutBackdrop(group, centerZ, runwayWidth, enabled, state) {
       const layout = gltf.scene;
       layout.name = 'gyd_layout_backdrop';
 
+      // Dik gələn layout-u üfüqi yerə yatır
+      layout.rotation.x = -Math.PI / 2;
+      layout.updateMatrixWorld(true);
+
       const box = new THREE.Box3().setFromObject(layout);
       const size = new THREE.Vector3();
       box.getSize(size);
 
-      const scale = 1400 / (Math.max(size.x, size.z) || 1);
+      const maxFootprint = Math.max(size.x, size.z) || 1;
+      const scale = 1400 / maxFootprint;
       layout.scale.setScalar(scale);
 
       layout.updateMatrixWorld(true);
       const scaledBox = new THREE.Box3().setFromObject(layout);
 
+      // Zolaq və terminalın qarşısını kəsməsin deyə sağ-arxaya və yerə oturt
       layout.position.set(
-        runwayWidth / 2 + 520,
-        -scaledBox.min.y - 1.2,
-        centerZ - 120
+        runwayWidth / 2 + 950,
+        -scaledBox.min.y - 0.6,
+        centerZ - 420
       );
 
       const cloneMat = (m) => {
         const clone = m.clone();
+        clone.side = THREE.DoubleSide;
         clone.polygonOffset = true;
         clone.polygonOffsetFactor = 2;
         clone.polygonOffsetUnits = 2;
