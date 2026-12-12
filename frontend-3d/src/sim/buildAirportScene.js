@@ -6,6 +6,18 @@ import {
   createTerminalFacadeTexture,
 } from './textures';
 
+function disposeObject3D(root) {
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    obj.geometry?.dispose();
+    if (Array.isArray(obj.material)) {
+      obj.material.forEach((m) => m?.dispose());
+    } else {
+      obj.material?.dispose();
+    }
+  });
+}
+
 function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
   const loader = new GLTFLoader();
 
@@ -59,8 +71,73 @@ function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
   );
 }
 
-export function buildAirportScene(scene, profile, isNight) {
+function attachGydLayoutBackdrop(group, centerZ, runwayWidth, enabled, state) {
+  if (!enabled) return;
+
+  const loader = new GLTFLoader();
+
+  loader.load(
+    '/models/gyd_layout.glb',
+    (gltf) => {
+      if (state.disposed) {
+        disposeObject3D(gltf.scene);
+        return;
+      }
+
+      const layout = gltf.scene;
+      layout.name = 'gyd_layout_backdrop';
+
+      const box = new THREE.Box3().setFromObject(layout);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+
+      const scale = 1400 / (Math.max(size.x, size.z) || 1);
+      layout.scale.setScalar(scale);
+
+      layout.updateMatrixWorld(true);
+      const scaledBox = new THREE.Box3().setFromObject(layout);
+
+      layout.position.set(
+        runwayWidth / 2 + 520,
+        -scaledBox.min.y - 1.2,
+        centerZ - 120
+      );
+
+      const cloneMat = (m) => {
+        const clone = m.clone();
+        clone.polygonOffset = true;
+        clone.polygonOffsetFactor = 2;
+        clone.polygonOffsetUnits = 2;
+        return clone;
+      };
+
+      layout.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.castShadow = false;
+          obj.receiveShadow = true;
+          obj.frustumCulled = true;
+
+          obj.material = Array.isArray(obj.material)
+            ? obj.material.map(cloneMat)
+            : obj.material
+              ? cloneMat(obj.material)
+              : obj.material;
+        }
+      });
+
+      state.layout = layout;
+      group.add(layout);
+    },
+    undefined,
+    (err) => {
+      console.warn('GYD layout yüklənmədi:', err);
+    }
+  );
+}
+
+export function buildAirportScene(scene, profile, isNight, options = {}) {
   const group = new THREE.Group();
+  const layoutState = { disposed: false, layout: null };
   const len = profile.runwayLength;
   const wid = profile.runwayWidth;
   const centerZ = -len / 2 + 120;
@@ -158,6 +235,7 @@ export function buildAirportScene(scene, profile, isNight) {
 
   if (profile.code === 'GYD') {
     attachGydTerminalModel(group, terminal, centerZ, wid);
+    attachGydLayoutBackdrop(group, centerZ, wid, Boolean(options.showLayout), layoutState);
   }
 
   if (profile.hasTower) {
@@ -201,5 +279,15 @@ export function buildAirportScene(scene, profile, isNight) {
   group.add(beacon);
 
   scene.add(group);
-  return { group, beacon };
+
+  const dispose = () => {
+    layoutState.disposed = true;
+    if (layoutState.layout) {
+      group.remove(layoutState.layout);
+      disposeObject3D(layoutState.layout);
+      layoutState.layout = null;
+    }
+  };
+
+  return { group, beacon, dispose };
 }

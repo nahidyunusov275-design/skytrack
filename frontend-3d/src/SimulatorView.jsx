@@ -8,6 +8,7 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
   const mountRef = useRef(null);
   const [cameraMode, setCameraMode] = useState('chase');
   const [isNight, setIsNight] = useState(false);
+  const [showLayout, setShowLayout] = useState(false);
   const [touchdown, setTouchdown] = useState(false);
   const [resetTick, setResetTick] = useState(0);
 
@@ -106,6 +107,7 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
     );
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -129,7 +131,9 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
     dirLight.castShadow = true;
     scene.add(dirLight);
 
-    const { beacon } = buildAirportScene(scene, profile, isNight);
+    const { beacon, dispose: disposeAirport } = buildAirportScene(scene, profile, isNight, {
+      showLayout,
+    });
 
     const { group: airplaneGroup, fans, gearGroup, beaconLight } = buildAircraftMesh(profile.accent);
     airplaneGroup.position.set(0, initialAltFt, 260);
@@ -267,9 +271,11 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
     return () => {
       cancelAnimationFrame(animationFrameId);
       window.removeEventListener('resize', handleResize);
+      disposeAirport?.();
+      lineGeometry.dispose();
       renderer.dispose();
     };
-  }, [cameraMode, isNight, initialAltFt, initialSpeedKts, profile.code, resetTick]);
+  }, [cameraMode, isNight, showLayout, initialAltFt, initialSpeedKts, profile.code, resetTick]);
 
   const activeCallsign = plane?.callsign || plane?.hex || 'Sərbəst uçuş';
 
@@ -384,6 +390,22 @@ const SimulatorView = ({ targetAirport = 'GYD', plane = null, onExit }) => {
         <button onClick={() => setIsNight(!isNight)} style={{ padding: '10px 14px', cursor: 'pointer' }}>
           {isNight ? 'Gündüz' : 'Gecə'}
         </button>
+        {profile?.code === 'GYD' && (
+          <button
+            type="button"
+            onClick={() => setShowLayout((v) => !v)}
+            style={{
+              padding: '10px 14px',
+              cursor: 'pointer',
+              backgroundColor: showLayout ? '#16a34a' : '#1e293b',
+              color: '#fff',
+              border: '1px solid rgba(255,255,255,0.25)',
+              borderRadius: '4px',
+            }}
+          >
+            {showLayout ? 'Layout: Açıq' : 'Layout: Bağlı'}
+          </button>
+        )}
       </div>
 
       <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
