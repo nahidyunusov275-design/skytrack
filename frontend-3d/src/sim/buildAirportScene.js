@@ -71,42 +71,69 @@ function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
   );
 }
 
+function orientLayoutToGround(root) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+
+  // Ən nazik oxu Y (hündürlük) etmək üçün tək bir çevirmə tətbiq et
+  const m = new THREE.Matrix4();
+  if (size.y >= size.x && size.y >= size.z) {
+    m.makeRotationX(-Math.PI / 2);
+  } else if (size.z >= size.x && size.z >= size.y) {
+    m.makeRotationX(-Math.PI / 2);
+  }
+
+  if (!m.equals(new THREE.Matrix4())) {
+    root.traverse((obj) => {
+      if (obj.isMesh && obj.geometry) {
+        obj.geometry.applyMatrix4(m);
+        obj.geometry.computeBoundingBox();
+        obj.geometry.computeBoundingSphere();
+      }
+    });
+    root.updateMatrixWorld(true);
+  }
+
+  const afterBox = new THREE.Box3().setFromObject(root);
+  const afterSize = new THREE.Vector3();
+  afterBox.getSize(afterSize);
+  console.info('[GYD Layout] before:', size, 'after:', afterSize);
+}
+
 function attachGydLayoutBackdrop(group, centerZ, runwayWidth, enabled, state) {
   if (!enabled) return;
 
   const loader = new GLTFLoader();
 
   loader.load(
-    `/models/gyd_layout.glb?t=${Date.now()}`,
+    `/models/gyd_layout.glb?v=${Date.now()}`,
     (gltf) => {
       if (state.disposed) {
         disposeObject3D(gltf.scene);
         return;
       }
 
-      const rawModel = gltf.scene;
+      const layout = gltf.scene;
+      layout.name = 'gyd_layout_backdrop';
 
-      rawModel.traverse((obj) => {
-        obj.rotation.set(0, 0, 0);
-        obj.quaternion.identity();
-        obj.updateMatrix();
-      });
+      orientLayoutToGround(layout);
 
-      const wrapper = new THREE.Group();
-      wrapper.name = 'gyd_layout_backdrop';
-      wrapper.add(rawModel);
-
-      wrapper.rotation.x = -Math.PI / 2;
-      wrapper.updateMatrixWorld(true);
-
-      const box = new THREE.Box3().setFromObject(wrapper);
+      const box = new THREE.Box3().setFromObject(layout);
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
       box.getSize(size);
       box.getCenter(center);
 
-      const maxFootprint = Math.max(size.x, size.y, size.z) || 1;
+      const maxFootprint = Math.max(size.x, size.z) || 1;
       const scale = 2200 / maxFootprint;
+
+      const wrapper = new THREE.Group();
+      wrapper.name = 'gyd_layout_wrapper';
+
+      layout.position.set(-center.x, -box.min.y, -center.z);
+      wrapper.add(layout);
       wrapper.scale.setScalar(scale);
 
       wrapper.updateMatrixWorld(true);
