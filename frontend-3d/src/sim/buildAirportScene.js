@@ -18,6 +18,10 @@ function disposeObject3D(root) {
   });
 }
 
+// gyd_terminal.glb söndürülüb: bu fayl hava limanı binası deyil, peyk əsaslı
+// səth modelidir və Google Earth materialı ehtiva edir. Funksiya saxlanılır ki,
+// lazım olanda yenidən aktiv etmək mümkün olsun.
+// eslint-disable-next-line no-unused-vars
 function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
   const loader = new GLTFLoader();
 
@@ -71,18 +75,18 @@ function attachGydTerminalModel(group, fallbackTerminal, centerZ, runwayWidth) {
   );
 }
 
+// Modeli elə fırladır ki, ən nazik ölçü Y (yuxarı) oxuna düşsün.
 function orientLayoutToGround(root) {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const size = new THREE.Vector3();
   box.getSize(size);
 
-  // Ən nazik oxu Y (hündürlük) etmək üçün tək bir çevirmə tətbiq et
   const m = new THREE.Matrix4();
-  if (size.y >= size.x && size.y >= size.z) {
-    m.makeRotationX(-Math.PI / 2);
-  } else if (size.z >= size.x && size.z >= size.y) {
-    m.makeRotationX(-Math.PI / 2);
+  if (size.z <= size.x && size.z <= size.y) {
+    m.makeRotationX(-Math.PI / 2); // Z → Y
+  } else if (size.x <= size.y && size.x <= size.z) {
+    m.makeRotationZ(Math.PI / 2); // X → Y
   }
 
   if (!m.equals(new THREE.Matrix4())) {
@@ -277,7 +281,7 @@ export function buildAirportScene(scene, profile, isNight, options = {}) {
   group.add(terminal);
 
   if (profile.code === 'GYD') {
-    attachGydTerminalModel(group, terminal, centerZ, wid);
+    // attachGydTerminalModel(group, terminal, centerZ, wid); // söndürüldü
     attachGydLayoutBackdrop(group, centerZ, wid, Boolean(options.showLayout), layoutState);
   }
 
