@@ -22,10 +22,10 @@ app.add_middleware(
 
 # ============ CONFIG ============
 AZ_CENTER = {"lat": 40.3, "lon": 47.5}
-RADIUS_NM = 300
+RADIUS_NM = 450  # 300 -> 450 NM (Xəzər, Qafqaz, Şərqi Türkiyə, Şimali İran)
 
-CACHE_TTL_ADSB = 30
-CACHE_TTL_OPENSKY = 900
+CACHE_TTL_ADSB = 15
+CACHE_TTL_OPENSKY = 300
 STALE_CACHE_TTL = 21600
 ROUTE_CACHE_TTL = 3600
 ROUTE_CACHE_MAX = 1000
@@ -36,7 +36,7 @@ OPENSKY_TOKEN_URL = "https://auth.opensky-network.org/auth/realms/opensky-networ
 
 HEADERS = {
     "Accept": "application/json",
-    "User-Agent": "SkyTrack3D/3.8 (https://skytrack-3d-iota.vercel.app)",
+    "User-Agent": "SkyTrack3D/3.9 (https://skytrack-3d-iota.vercel.app)",
 }
 
 # ============ CACHE ============
@@ -45,6 +45,7 @@ _route_cache = {}
 _fetch_lock = asyncio.Lock()
 _route_semaphore = asyncio.Semaphore(5)
 _adsb_lol_blocked_until = 0.0
+_adsb_fi_blocked_until = 0.0
 
 # OpenSky OAuth2 token cache
 _opensky_token = {"token": None, "expires_at": 0.0}
@@ -82,7 +83,6 @@ def _route_cache_set(key, value):
 
 
 # ============ AIRPORTS ============
-# Yalnız Azərbaycan hava limanları (Panel üçün)
 AZ_AIRPORTS = {
     "GYD": {"name": "Bakı Heydər Əliyev", "city": "Bakı",     "lat": 40.4675, "lon": 50.0467},
     "NAJ": {"name": "Naxçıvan",           "city": "Naxçıvan", "lat": 39.1888, "lon": 45.4584},
@@ -93,14 +93,12 @@ AZ_AIRPORTS = {
     "FZL": {"name": "Füzuli",             "city": "Füzuli",   "lat": 39.5942, "lon": 47.1967},
 }
 
-# Qonşu ölkələr (Xəritədə görünməsi üçün, amma panelə düşməyəcək)
 NEARBY_AIRPORTS = {
     "TBS": {"name": "Tbilisi",            "city": "Tbilisi",  "lat": 41.6692, "lon": 44.9547},
     "EVN": {"name": "İrəvan Zvartnots",   "city": "İrəvan",   "lat": 40.1473, "lon": 44.3959},
     "MCX": {"name": "Mahaçqala Uytash",   "city": "Mahaçqala","lat": 42.8168, "lon": 47.6523},
 }
 
-# Bütün hava limanları (Hədəf tapmaq üçün)
 ALL_AIRPORTS = {**AZ_AIRPORTS, **NEARBY_AIRPORTS}
 
 # ============ MILITARY ============
@@ -165,27 +163,26 @@ def bearing(lat1, lon1, lat2, lon2):
 def find_target_airport(lat, lon, heading, alt):
     if alt is None:
         return None
-    # Yerdədirsə (alt < 500) heading yoxlamasını keç
     if alt > 500 and not isinstance(heading, (int, float)):
         return None
-    
+
     max_dist_nm = 300 if alt > 15000 else 100
     best, best_score = None, float("inf")
-    
+
     for code, ap in ALL_AIRPORTS.items():
         dist_km = haversine(lat, lon, ap["lat"], ap["lon"])
         dist_nm = dist_km / 1.852
         if dist_nm > max_dist_nm:
             continue
-        
-        if alt > 500:  # Havadaysa istiqamətə bax
+
+        if alt > 500:
             brg = bearing(lat, lon, ap["lat"], ap["lon"])
             diff = abs((heading - brg + 180) % 360 - 180)
             if diff > 90:
                 continue
-        else:  # Yerdədirsə istiqamət fərqi yoxdur
+        else:
             diff = 0
-            
+
         score = dist_nm + diff * 0.5
         if score < best_score:
             best_score = score
@@ -221,13 +218,9 @@ def calculate_eta(distance_nm, groundspeed_kts, alt_ft):
         return None
     if alt_ft is None:
         return None
-    
-    # Cruise sürəti ilə məsafə vaxtı
+
     flight_min = (distance_nm / groundspeed_kts) * 60
-    
-    # Enmə vaxtı (təxmini: 3000 ft/dəq)
     descent_min = max(0, (alt_ft - 1000) / 3000)
-    
     return round(flight_min + descent_min, 1)
 
 
@@ -242,7 +235,6 @@ async def get_opensky_token(client):
             return _opensky_token["token"]
 
         if not OPENSKY_CLIENT_ID or not OPENSKY_CLIENT_SECRET:
-            logger.warning("OpenSky credentials not set — using anonymous (100 req/day)")
             return None
 
         try:
@@ -261,7 +253,6 @@ async def get_opensky_token(client):
             expires_in = data.get("expires_in", 1800)
             _opensky_token["token"] = token
             _opensky_token["expires_at"] = time.time() + expires_in
-            logger.info(f"OpenSky OAuth2 token acquired (expires in {expires_in}s)")
             return token
         except Exception as e:
             logger.error(f"OpenSky token fetch failed: {e}")
@@ -297,7 +288,14 @@ async def fetch_flight_route(client, callsign):
 # ============ FETCHERS ============
 async def fetch_adsb_lol(client, lat, lon, radius_nm):
     url = f"https://api.adsb.lol/v2/point/{lat}/{lon}/{radius_nm}"
-    r = await client.get(url, timeout=10)
+    r = await client.get(url, timeout=12)
+    r.raise_for_status()
+    return r.json().get("ac") or []
+
+
+async def fetch_adsb_fi(client, lat, lon, radius_nm):
+    url = f"https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{radius_nm}"
+    r = await client.get(url, timeout=12)
     r.raise_for_status()
     return r.json().get("ac") or []
 
@@ -318,7 +316,7 @@ def _opensky_to_adsb(states):
         gs_kts = round(vel_ms * 1.94384, 1) if vel_ms is not None else None
         vrate_fpm = int(vrate_ms * 196.85) if vrate_ms is not None else None
         out.append({
-            "hex": s[0],
+            "hex": (s[0] or "").lower(),
             "flight": (s[1] or "").strip(),
             "lat": lat,
             "lon": lon,
@@ -350,9 +348,17 @@ async def fetch_opensky(client, lat, lon, radius_nm):
     return _opensky_to_adsb(r.json().get("states") or [])
 
 
+def _merge_plane(existing, incoming):
+    merged = dict(existing)
+    for k, v in incoming.items():
+        if merged.get(k) in (None, "", 0) and v not in (None, "", 0):
+            merged[k] = v
+    return merged
+
+
 # ============ MAIN FETCH ============
 async def fetch_planes(lat, lon, radius_nm, force=False):
-    global _adsb_lol_blocked_until
+    global _adsb_lol_blocked_until, _adsb_fi_blocked_until
     cache_key = f"planes:{lat}:{lon}:{radius_nm}"
 
     if not force:
@@ -367,41 +373,46 @@ async def fetch_planes(lat, lon, radius_nm, force=False):
                 return cached
 
         all_planes = {}
-        source = "none"
-        ttl = CACHE_TTL_ADSB
+        sources_used = []
+        now = time.time()
 
-        try:
-            async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True) as client:
-                now = time.time()
-                if now >= _adsb_lol_blocked_until:
-                    try:
-                        planes = await fetch_adsb_lol(client, lat, lon, radius_nm)
-                        if planes:
-                            for p in planes:
-                                hex_id = p.get("hex")
-                                if hex_id:
-                                    all_planes[hex_id] = p
-                            source = f"adsb.lol({len(planes)})"
-                            ttl = CACHE_TTL_ADSB
-                    except Exception as e:
-                        logger.warning(f"adsb.lol failed: {e}")
-                        _adsb_lol_blocked_until = now + 3600
-                        logger.info("adsb.lol blocked for 1 hour, switching to OpenSky")
+        async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True) as client:
+            tasks = []
+            names = []
 
-                if not all_planes:
-                    try:
-                        planes = await fetch_opensky(client, lat, lon, radius_nm)
-                        if planes:
-                            for p in planes:
-                                hex_id = p.get("hex")
-                                if hex_id:
-                                    all_planes[hex_id] = p
-                            source = f"opensky({len(planes)})"
-                            ttl = CACHE_TTL_OPENSKY
-                    except Exception as e:
-                        logger.warning(f"opensky failed: {e}")
-        except Exception as e:
-            logger.error(f"fetch error: {e}")
+            if now >= _adsb_lol_blocked_until:
+                tasks.append(asyncio.create_task(fetch_adsb_lol(client, lat, lon, radius_nm)))
+                names.append("adsb.lol")
+
+            if now >= _adsb_fi_blocked_until:
+                tasks.append(asyncio.create_task(fetch_adsb_fi(client, lat, lon, radius_nm)))
+                names.append("adsb.fi")
+
+            tasks.append(asyncio.create_task(fetch_opensky(client, lat, lon, radius_nm)))
+            names.append("opensky")
+
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+
+            for name, res in zip(names, results):
+                if isinstance(res, Exception):
+                    logger.warning(f"{name} failed: {res}")
+                    if name == "adsb.lol":
+                        _adsb_lol_blocked_until = time.time() + 180
+                    elif name == "adsb.fi":
+                        _adsb_fi_blocked_until = time.time() + 180
+                    continue
+
+                if res:
+                    sources_used.append(f"{name}({len(res)})")
+                    for p in res:
+                        hex_id = (p.get("hex") or "").strip().lower()
+                        if not hex_id:
+                            continue
+                        p["hex"] = hex_id
+                        if hex_id in all_planes:
+                            all_planes[hex_id] = _merge_plane(all_planes[hex_id], p)
+                        else:
+                            all_planes[hex_id] = p
 
         if not all_planes:
             stale = get_stale_cache(cache_key)
@@ -410,19 +421,20 @@ async def fetch_planes(lat, lon, radius_nm, force=False):
                 return stale
             return {"source": "error", "count": 0, "planes": [], "ttl": CACHE_TTL_ADSB}
 
+        ttl = CACHE_TTL_ADSB if ("adsb.lol" in "".join(sources_used) or "adsb.fi" in "".join(sources_used)) else CACHE_TTL_OPENSKY
         result = {
-            "source": source,
+            "source": "+".join(sources_used),
             "count": len(all_planes),
             "planes": list(all_planes.values()),
             "ttl": ttl,
         }
         set_cache(cache_key, result)
-        logger.info(f"fetched {result['count']} planes from {source}")
+        logger.info(f"fetched {result['count']} unique planes from {result['source']}")
         return result
 
 
 # ============ ROUTE HELPERS ============
-async def _fetch_routes_with_timeout(planes, timeout=5.0):
+async def _fetch_routes_with_timeout(planes, timeout=4.0):
     async with httpx.AsyncClient() as client:
         tasks = []
         indices = []
@@ -452,7 +464,7 @@ async def _fetch_routes_with_timeout(planes, timeout=5.0):
 # ============ ENDPOINTS ============
 @app.get("/")
 def root():
-    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.8"}
+    return {"status": "ok", "service": "SkyTrack 3D", "version": "3.9"}
 
 
 @app.get("/health")
@@ -462,15 +474,17 @@ def health():
 
 @app.get("/api/debug")
 async def debug(force: bool = False, reset_block: bool = False):
-    global _adsb_lol_blocked_until
+    global _adsb_lol_blocked_until, _adsb_fi_blocked_until
     if reset_block:
         _adsb_lol_blocked_until = 0.0
+        _adsb_fi_blocked_until = 0.0
     result = await fetch_planes(AZ_CENTER["lat"], AZ_CENTER["lon"], RADIUS_NM, force=force)
     return {
         "source": result["source"],
         "count": result["count"],
         "cache_keys": list(_cache.keys()),
         "adsb_lol_blocked_until": _adsb_lol_blocked_until,
+        "adsb_fi_blocked_until": _adsb_fi_blocked_until,
         "opensky_authenticated": bool(OPENSKY_CLIENT_ID and OPENSKY_CLIENT_SECRET),
         "opensky_token_valid": bool(_opensky_token["token"] and time.time() < _opensky_token["expires_at"]),
         "now": time.time(),
@@ -485,7 +499,7 @@ async def planes_3d():
 @app.get("/api/planes-az")
 async def planes_az(status: str = None, military_only: bool = False):
     result = await fetch_planes(AZ_CENTER["lat"], AZ_CENTER["lon"], RADIUS_NM)
-    routes = await _fetch_routes_with_timeout(result["planes"], timeout=5.0)
+    routes = await _fetch_routes_with_timeout(result["planes"], timeout=4.0)
 
     enriched = []
     for i, p in enumerate(result["planes"]):
@@ -505,15 +519,11 @@ async def planes_az(status: str = None, military_only: bool = False):
             speed = None
 
         target = find_target_airport(lat, lon, heading, alt)
-        
-        # Yalnız Azərbaycan hava limanlarını göstər (qonşuları yox)
         if target and target["code"] not in AZ_AIRPORTS:
             target = None
 
         origin, destination = routes[i]
 
-        # ✅ YENİ MƏNTİQ: Əgər təyyarənin əsl hədəfi (destination) varsa
-        # və bu hədəf Azərbaycan deyilsə, onu "gələn" kimi sayma!
         if destination and destination not in AZ_AIRPORTS:
             target = None
             plane_status = "cruise"
