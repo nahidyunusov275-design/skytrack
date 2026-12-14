@@ -5,7 +5,15 @@ import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import './App.css';
 
-const planeSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white"><path d="M21,16V14L13,9V3.5A1.5,1.5 0 0,0 11.5,2A1.5,1.5 0 0,0 10,3.5V9L2,14V16L10,13.5V19L8,20.5V22L11.5,21L15,22V20.5L13,19V13.5L21,16Z"/></svg>`;
+const planeSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <path
+    d="M32 4 L36.5 22 L58 34.5 L58 40 L37.5 35.5 L38.5 48.5 L48 54.5 L48 59 L32 55.5 L16 59 L16 54.5 L25.5 48.5 L26.5 35.5 L6 40 L6 34.5 L27.5 22 Z"
+    fill="#ffffff"
+    stroke="#07131f"
+    stroke-width="2.2"
+    stroke-linejoin="round"
+  />
+</svg>`;
 const planeIconUrl = 'data:image/svg+xml;base64,' + btoa(planeSvg);
 
 const airportSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#00d4ff"><circle cx="12" cy="12" r="8" stroke="white" stroke-width="2"/></svg>`;
@@ -161,6 +169,7 @@ export default function App() {
           const altMeters = (typeof plane.alt === 'number' ? plane.alt : 10000) * FEET_TO_METERS;
           const color = plane.is_military ? Cesium.Color.RED : (STATUS_COLORS[plane.status] || Cesium.Color.CYAN);
           const position = Cesium.Cartesian3.fromDegrees(plane.lon, plane.lat, altMeters);
+          const iconSize = plane.is_military ? 32 : 28;
 
           let entry = entitiesMapRef.current.get(plane.hex);
 
@@ -180,11 +189,12 @@ export default function App() {
               position: positionProperty,
               billboard: {
                 image: planeIconUrl,
-                width: 24,
-                height: 24,
+                width: iconSize,
+                height: iconSize,
                 rotation: -headingRad,
                 alignedAxis: Cesium.Cartesian3.ZERO,
                 color,
+                scaleByDistance: new Cesium.NearFarScalar(20000, 1.15, 900000, 0.75),
               },
               label: {
                 text: plane.callsign || plane.hex,
@@ -202,6 +212,8 @@ export default function App() {
           } else {
             entry.positionProperty.addSample(now, position);
             if (entry.entity.billboard) {
+              entry.entity.billboard.width = iconSize;
+              entry.entity.billboard.height = iconSize;
               entry.entity.billboard.rotation = -headingRad;
               entry.entity.billboard.color = color;
             }
