@@ -1,6 +1,5 @@
 import LandedPanel from './LandedPanel';
 import InboundPanel from './InboundPanel';
-import SimulatorView from './SimulatorView';
 import { useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
@@ -43,9 +42,6 @@ const STATUS_LABELS = {
 };
 
 export default function App() {
-  const [simTarget, setSimTarget] = useState(null);
-  const [simPlane, setSimPlane] = useState(null);
-
   // Siqnalı itən hərbi təyyarələrin siyahısı
   const [lostMilitaryPlanes, setLostMilitaryPlanes] = useState([]);
 
@@ -62,7 +58,7 @@ export default function App() {
     if (entity) {
       viewer.flyTo(entity, {
         duration: 1.5,
-        offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-45), 30000)
+        offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-45), 30000),
       });
     }
   };
@@ -81,7 +77,7 @@ export default function App() {
       selectionIndicator: false,
       baseLayer: new Cesium.ImageryLayer(
         new Cesium.OpenStreetMapImageryProvider({
-          url: 'https://tile.openstreetmap.org/'
+          url: 'https://tile.openstreetmap.org/',
         })
       ),
     });
@@ -114,14 +110,14 @@ export default function App() {
           outlineWidth: 3,
           verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
           pixelOffset: new Cesium.Cartesian2(0, -12),
-          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 800000)
-        }
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 800000),
+        },
       });
     });
 
     const fetchAndDrawPlanes = async () => {
       try {
-        const response = await fetch("https://skytrack-backend-j6az.onrender.com/api/planes-az");
+        const response = await fetch('https://skytrack-backend-j6az.onrender.com/api/planes-az');
         if (!response.ok) throw new Error(`Server xətası: ${response.status}`);
 
         const data = await response.json();
@@ -132,13 +128,13 @@ export default function App() {
         const currentIds = new Set();
         const now = Cesium.JulianDate.now();
 
-        const currentMilitary = new Set(data.planes.filter(p => p.is_military).map(p => p.hex));
+        const currentMilitary = new Set(data.planes.filter((p) => p.is_military).map((p) => p.hex));
 
         if (planesMapRef.current.size > 0) {
           planesMapRef.current.forEach((oldPlane, hex) => {
             if (oldPlane.is_military && !currentMilitary.has(hex)) {
-              setLostMilitaryPlanes(prev => {
-                if (prev.some(p => p.hex === hex)) return prev;
+              setLostMilitaryPlanes((prev) => {
+                if (prev.some((p) => p.hex === hex)) return prev;
 
                 const newLost = {
                   hex: oldPlane.hex,
@@ -146,7 +142,7 @@ export default function App() {
                   lat: oldPlane.lat,
                   lon: oldPlane.lon,
                   alt: oldPlane.alt,
-                  time: new Date().toLocaleTimeString()
+                  time: new Date().toLocaleTimeString(),
                 };
                 return [newLost, ...prev].slice(0, 5);
               });
@@ -188,7 +184,7 @@ export default function App() {
                 height: 24,
                 rotation: -headingRad,
                 alignedAxis: Cesium.Cartesian3.ZERO,
-                color: color,
+                color,
               },
               label: {
                 text: plane.callsign || plane.hex,
@@ -198,7 +194,7 @@ export default function App() {
                 outlineWidth: 2,
                 verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
                 pixelOffset: new Cesium.Cartesian2(0, -20),
-                distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 400000)
+                distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 400000),
               },
             });
 
@@ -216,7 +212,8 @@ export default function App() {
             const target = AZ_AIRPORTS[plane.target_airport];
             if (entry2.trailEntity) {
               entry2.trailEntity.polyline.material = new Cesium.PolylineGlowMaterialProperty({
-                glowPower: 0.2, color: color.withAlpha(0.8)
+                glowPower: 0.2,
+                color: color.withAlpha(0.8),
               });
             } else {
               const trailEntity = viewer.entities.add({
@@ -230,10 +227,11 @@ export default function App() {
                   }, false),
                   width: 2.0,
                   material: new Cesium.PolylineGlowMaterialProperty({
-                    glowPower: 0.2, color: color.withAlpha(0.8)
+                    glowPower: 0.2,
+                    color: color.withAlpha(0.8),
                   }),
-                  arcType: Cesium.ArcType.GEODESIC
-                }
+                  arcType: Cesium.ArcType.GEODESIC,
+                },
               });
               entry2.trailEntity = trailEntity;
             }
@@ -252,7 +250,7 @@ export default function App() {
           }
         });
       } catch (error) {
-        console.error("❌ Backend-ə qoşulma xətası:", error.message);
+        console.error('❌ Backend-ə qoşulma xətası:', error.message);
       }
     };
 
@@ -266,7 +264,7 @@ export default function App() {
           setSelectedPlane(plane);
           viewer.flyTo(entity, {
             duration: 1.5,
-            offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-45), 30000)
+            offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-45), 30000),
           });
           return;
         }
@@ -286,126 +284,106 @@ export default function App() {
     };
   }, []);
 
-  const handleManagePlane = (plane) => {
-    const airportCode = plane.target_airport || plane.destination || 'GYD';
-    setSimPlane(plane);
-    setSimTarget(airportCode);
-    setSelectedPlane(null);
-  };
-
   return (
     <div className="app-container">
-      {!simTarget && (
-        <div className="top-bar">
-          <div className="hud">
-            <h1>🌍 SkyTrack 3D</h1>
-            <p>Real vaxt rejimində təyyarələr</p>
-          </div>
+      <div className="top-bar">
+        <div className="hud">
+          <h1>🌍 SkyTrack 3D</h1>
+          <p>Real vaxt rejimində təyyarələr</p>
         </div>
-      )}
+      </div>
 
       <div ref={viewerRef} className="cesium-container" />
 
-      {!simTarget && (
-        <>
-          <InboundPanel onPlaneClick={(plane) => { setSelectedPlane(plane); focusOnPlane(plane); }} />
-          <LandedPanel />
+      <InboundPanel
+        onPlaneClick={(plane) => {
+          setSelectedPlane(plane);
+          focusOnPlane(plane);
+        }}
+      />
+      <LandedPanel />
 
-          {lostMilitaryPlanes.length > 0 && (
-            <div style={{
-              position: 'absolute',
-              bottom: '280px',
-              right: '20px',
-              width: '280px',
-              backgroundColor: 'rgba(30, 10, 10, 0.9)',
-              border: '1px solid #ff4d4d',
-              borderRadius: '8px',
-              padding: '12px',
-              zIndex: 1000,
-              boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
-              color: 'white',
-              fontFamily: 'sans-serif'
-            }}>
-              <h3 style={{ color: '#ff4d4d', margin: '0 0 10px 0', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                ⚠️ Siqnal İtirən Hərbi Təyyarələr
-              </h3>
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: '12px' }}>
-                {lostMilitaryPlanes.map((plane, idx) => (
-                  <li key={idx} style={{ borderBottom: '1px solid #444', padding: '8px 0', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold' }}>
-                      <span>🎖️ {plane.callsign}</span>
-                      <span style={{ color: '#aaa', fontSize: '10px' }}>{plane.time}</span>
-                    </div>
-                    <div style={{ color: '#ccc', fontSize: '11px' }}>
-                      Son koordinat: {plane.lat?.toFixed(3)}, {plane.lon?.toFixed(3)}
-                    </div>
-                    <div style={{ color: '#ff4d4d', fontSize: '10px', fontStyle: 'italic' }}>
-                      Sistem söndürüldü / Siqnal itdi
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {selectedPlane && (
-            <div className="info-panel">
-              <button className="close-btn" onClick={() => setSelectedPlane(null)}>✕</button>
-              <h2>✈️ {selectedPlane.callsign || selectedPlane.hex} {selectedPlane.is_military && '🎖️'}</h2>
-              <p><strong>Ölkə:</strong> {selectedPlane.country || '—'}</p>
-              <p><strong>Hündürlük:</strong> {selectedPlane.alt ? Math.round(selectedPlane.alt).toLocaleString() + ' ft' : '—'}</p>
-              <p><strong>Sürət:</strong> {selectedPlane.speed ? Math.round(selectedPlane.speed) + ' kts' : '—'}</p>
-              <p><strong>İstiqamət:</strong> {selectedPlane.heading != null ? Math.round(selectedPlane.heading) + '°' : '—'}</p>
-              <p><strong>Status:</strong> {STATUS_LABELS[selectedPlane.status] || selectedPlane.status || '—'}</p>
-
-              {selectedPlane.origin && selectedPlane.destination && (
-                <p><strong>Marşrut:</strong> {selectedPlane.origin} → {selectedPlane.destination}</p>
-              )}
-
-              {selectedPlane.target_airport && (
-                <p><strong>Hədəf:</strong> {selectedPlane.target_airport} ({selectedPlane.airport_city})</p>
-              )}
-              {selectedPlane.distance_nm != null && (
-                <p><strong>Məsafə:</strong> {selectedPlane.distance_nm} NM</p>
-              )}
-              {selectedPlane.eta_minutes != null && (
-                <p><strong>ETA:</strong> {selectedPlane.eta_minutes} dəq</p>
-              )}
-              <p><strong>Koordinat:</strong> {selectedPlane.lat?.toFixed(3)}, {selectedPlane.lon?.toFixed(3)}</p>
-
-              <button
-                type="button"
-                className="manage-btn"
+      {lostMilitaryPlanes.length > 0 && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: '280px',
+            right: '20px',
+            width: '280px',
+            backgroundColor: 'rgba(30, 10, 10, 0.9)',
+            border: '1px solid #ff4d4d',
+            borderRadius: '8px',
+            padding: '12px',
+            zIndex: 1000,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
+            color: 'white',
+            fontFamily: 'sans-serif',
+          }}
+        >
+          <h3
+            style={{
+              color: '#ff4d4d',
+              margin: '0 0 10px 0',
+              fontSize: '14px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+            }}
+          >
+            ⚠️ Siqnal İtirən Hərbi Təyyarələr
+          </h3>
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: '12px' }}>
+            {lostMilitaryPlanes.map((plane, idx) => (
+              <li
+                key={idx}
                 style={{
-                  marginTop: '12px',
-                  width: '100%',
-                  padding: '10px 14px',
-                  backgroundColor: '#00b4d8',
-                  color: '#04131c',
-                  border: 'none',
-                  borderRadius: '6px',
-                  fontWeight: 'bold',
-                  cursor: 'pointer',
+                  borderBottom: '1px solid #444',
+                  padding: '8px 0',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '4px',
                 }}
-                onClick={() => handleManagePlane(selectedPlane)}
               >
-                🎮 İdarə et
-              </button>
-            </div>
-          )}
-        </>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold' }}>
+                  <span>🎖️ {plane.callsign}</span>
+                  <span style={{ color: '#aaa', fontSize: '10px' }}>{plane.time}</span>
+                </div>
+                <div style={{ color: '#ccc', fontSize: '11px' }}>
+                  Son koordinat: {plane.lat?.toFixed(3)}, {plane.lon?.toFixed(3)}
+                </div>
+                <div style={{ color: '#ff4d4d', fontSize: '10px', fontStyle: 'italic' }}>
+                  Sistem söndürüldü / Siqnal itdi
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
-      {simTarget && (
-        <div className="simulator-overlay">
-          <SimulatorView
-            targetAirport={simTarget}
-            plane={simPlane}
-            onExit={() => {
-              setSimTarget(null);
-              setSimPlane(null);
-            }}
-          />
+      {selectedPlane && (
+        <div className="info-panel">
+          <button className="close-btn" onClick={() => setSelectedPlane(null)}>✕</button>
+          <h2>✈️ {selectedPlane.callsign || selectedPlane.hex} {selectedPlane.is_military && '🎖️'}</h2>
+          <p><strong>Ölkə:</strong> {selectedPlane.country || '—'}</p>
+          <p><strong>Hündürlük:</strong> {selectedPlane.alt ? Math.round(selectedPlane.alt).toLocaleString() + ' ft' : '—'}</p>
+          <p><strong>Sürət:</strong> {selectedPlane.speed ? Math.round(selectedPlane.speed) + ' kts' : '—'}</p>
+          <p><strong>İstiqamət:</strong> {selectedPlane.heading != null ? Math.round(selectedPlane.heading) + '°' : '—'}</p>
+          <p><strong>Status:</strong> {STATUS_LABELS[selectedPlane.status] || selectedPlane.status || '—'}</p>
+
+          {selectedPlane.origin && selectedPlane.destination && (
+            <p><strong>Marşrut:</strong> {selectedPlane.origin} → {selectedPlane.destination}</p>
+          )}
+
+          {selectedPlane.target_airport && (
+            <p><strong>Hədəf:</strong> {selectedPlane.target_airport} ({selectedPlane.airport_city})</p>
+          )}
+          {selectedPlane.distance_nm != null && (
+            <p><strong>Məsafə:</strong> {selectedPlane.distance_nm} NM</p>
+          )}
+          {selectedPlane.eta_minutes != null && (
+            <p><strong>ETA:</strong> {selectedPlane.eta_minutes} dəq</p>
+          )}
+          <p><strong>Koordinat:</strong> {selectedPlane.lat?.toFixed(3)}, {selectedPlane.lon?.toFixed(3)}</p>
         </div>
       )}
     </div>
