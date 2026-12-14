@@ -5,20 +5,6 @@ import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import './App.css';
 
-const planeSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <path
-    d="M32 4 L36.5 22 L58 34.5 L58 40 L37.5 35.5 L38.5 48.5 L48 54.5 L48 59 L32 55.5 L16 59 L16 54.5 L25.5 48.5 L26.5 35.5 L6 40 L6 34.5 L27.5 22 Z"
-    fill="#ffffff"
-    stroke="#07131f"
-    stroke-width="2.2"
-    stroke-linejoin="round"
-  />
-</svg>`;
-const planeIconUrl = 'data:image/svg+xml;base64,' + btoa(planeSvg);
-
-const airportSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#00d4ff"><circle cx="12" cy="12" r="8" stroke="white" stroke-width="2"/></svg>`;
-const airportIconUrl = 'data:image/svg+xml;base64,' + btoa(airportSvg);
-
 const FEET_TO_METERS = 0.3048;
 
 const AZ_AIRPORTS = {
@@ -29,6 +15,15 @@ const AZ_AIRPORTS = {
   GBB: { name: 'Qəbələ', lat: 40.8267, lon: 47.7125 },
   ZTU: { name: 'Zaqatala', lat: 41.5622, lon: 46.6672 },
   FZL: { name: 'Füzuli', lat: 39.5942, lon: 47.1967 },
+};
+
+const STATUS_HEX = {
+  landing: '#22c55e',
+  approach: '#4ade80',
+  descending: '#facc15',
+  inbound: '#fb923c',
+  cruise: '#0ea5e9',
+  ground: '#94a3b8',
 };
 
 const STATUS_COLORS = {
@@ -49,8 +44,67 @@ const STATUS_LABELS = {
   ground: 'Yerdə',
 };
 
+const iconCache = new Map();
+
+function getAircraftIconUrl(isMilitary, status) {
+  const fill = isMilitary ? '#ef4444' : STATUS_HEX[status] || '#0284c7';
+  const stroke = isMilitary ? '#450a0a' : '#061526';
+  const key = `${isMilitary ? 'mil' : 'civ'}:${fill}:${stroke}`;
+
+  if (iconCache.has(key)) return iconCache.get(key);
+
+  const svg = isMilitary
+    ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+        <defs>
+          <filter id="s" x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="#000000" flood-opacity="0.65"/>
+          </filter>
+        </defs>
+        <g filter="url(#s)">
+          <path
+            d="M32 3 L36.5 21 L57 42 L57 47 L37 41.5 L39.5 54 L48 58.5 L48 61.5 L32 58.5 L16 61.5 L16 58.5 L24.5 54 L27 41.5 L7 47 L7 42 L27.5 21 Z"
+            fill="${fill}"
+            stroke="${stroke}"
+            stroke-width="2.4"
+            stroke-linejoin="round"
+          />
+          <line x1="32" y1="10" x2="32" y2="55" stroke="#fecaca" stroke-width="1.4" opacity="0.85"/>
+        </g>
+      </svg>`
+    : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+        <defs>
+          <filter id="s" x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.55"/>
+          </filter>
+        </defs>
+        <g filter="url(#s)">
+          <path
+            d="M32 4 C34.6 4 36.2 7.5 36.8 13 L37.4 24.5 L59 37.5 L59 42.5 L37.8 37.8 L38.6 49.5 L48.5 55.2 L48.5 59.5 L32 56.4 L15.5 59.5 L15.5 55.2 L25.4 49.5 L26.2 37.8 L5 42.5 L5 37.5 L26.6 24.5 L27.2 13 C27.8 7.5 29.4 4 32 4 Z"
+            fill="#f8fafc"
+            stroke="${stroke}"
+            stroke-width="2.3"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M32 8.5 L34.8 26.5 L55.5 38.8 L36.2 35.8 L36.8 50.8 L32 53.2 L27.2 50.8 L27.8 35.8 L8.5 38.8 L29.2 26.5 Z"
+            fill="${fill}"
+            opacity="0.92"
+          />
+        </g>
+      </svg>`;
+
+  const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  iconCache.set(key, url);
+  return url;
+}
+
+const airportSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
+  <circle cx="14" cy="14" r="10" fill="#0f172a" stroke="#38bdf8" stroke-width="2.5"/>
+  <circle cx="14" cy="14" r="4" fill="#38bdf8"/>
+</svg>`;
+const airportIconUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(airportSvg);
+
 export default function App() {
-  // Siqnalı itən hərbi təyyarələrin siyahısı
   const [lostMilitaryPlanes, setLostMilitaryPlanes] = useState([]);
 
   const viewerRef = useRef(null);
@@ -105,19 +159,24 @@ export default function App() {
         position: Cesium.Cartesian3.fromDegrees(ap.lon, ap.lat, 0),
         billboard: {
           image: airportIconUrl,
-          width: 16,
-          height: 16,
+          width: 20,
+          height: 20,
           verticalOrigin: Cesium.VerticalOrigin.CENTER,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
         },
         label: {
           text: `${code} - ${ap.name}`,
           font: 'bold 11px sans-serif',
-          fillColor: Cesium.Color.CYAN,
+          fillColor: Cesium.Color.fromCssColorString('#e0f2fe'),
+          backgroundColor: Cesium.Color.fromCssColorString('#0f172a').withAlpha(0.75),
+          showBackground: true,
+          backgroundPadding: new Cesium.Cartesian2(6, 3),
           style: Cesium.LabelStyle.FILL_AND_OUTLINE,
           outlineColor: Cesium.Color.BLACK,
-          outlineWidth: 3,
+          outlineWidth: 2,
           verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-          pixelOffset: new Cesium.Cartesian2(0, -12),
+          pixelOffset: new Cesium.Cartesian2(0, -14),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
           distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 800000),
         },
       });
@@ -169,7 +228,8 @@ export default function App() {
           const altMeters = (typeof plane.alt === 'number' ? plane.alt : 10000) * FEET_TO_METERS;
           const color = plane.is_military ? Cesium.Color.RED : (STATUS_COLORS[plane.status] || Cesium.Color.CYAN);
           const position = Cesium.Cartesian3.fromDegrees(plane.lon, plane.lat, altMeters);
-          const iconSize = plane.is_military ? 32 : 28;
+          const iconUrl = getAircraftIconUrl(Boolean(plane.is_military), plane.status);
+          const iconSize = plane.is_military ? 38 : 34;
 
           let entry = entitiesMapRef.current.get(plane.hex);
 
@@ -188,23 +248,28 @@ export default function App() {
               name: plane.callsign || plane.hex,
               position: positionProperty,
               billboard: {
-                image: planeIconUrl,
+                image: iconUrl,
                 width: iconSize,
                 height: iconSize,
                 rotation: -headingRad,
                 alignedAxis: Cesium.Cartesian3.ZERO,
-                color,
-                scaleByDistance: new Cesium.NearFarScalar(20000, 1.15, 900000, 0.75),
+                disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                scaleByDistance: new Cesium.NearFarScalar(20000, 1.25, 900000, 0.85),
               },
               label: {
                 text: plane.callsign || plane.hex,
-                font: '11px monospace',
-                fillColor: plane.is_military ? Cesium.Color.RED : Cesium.Color.WHITE,
+                font: 'bold 11px monospace',
+                fillColor: plane.is_military ? Cesium.Color.fromCssColorString('#fecaca') : Cesium.Color.WHITE,
+                backgroundColor: Cesium.Color.fromCssColorString('#0f172a').withAlpha(0.72),
+                showBackground: true,
+                backgroundPadding: new Cesium.Cartesian2(5, 2),
                 style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+                outlineColor: Cesium.Color.BLACK,
                 outlineWidth: 2,
                 verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-                pixelOffset: new Cesium.Cartesian2(0, -20),
-                distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 400000),
+                pixelOffset: new Cesium.Cartesian2(0, -22),
+                disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 450000),
               },
             });
 
@@ -212,10 +277,10 @@ export default function App() {
           } else {
             entry.positionProperty.addSample(now, position);
             if (entry.entity.billboard) {
+              entry.entity.billboard.image = iconUrl;
               entry.entity.billboard.width = iconSize;
               entry.entity.billboard.height = iconSize;
               entry.entity.billboard.rotation = -headingRad;
-              entry.entity.billboard.color = color;
             }
           }
 
@@ -225,7 +290,7 @@ export default function App() {
             if (entry2.trailEntity) {
               entry2.trailEntity.polyline.material = new Cesium.PolylineGlowMaterialProperty({
                 glowPower: 0.2,
-                color: color.withAlpha(0.8),
+                color: color.withAlpha(0.85),
               });
             } else {
               const trailEntity = viewer.entities.add({
@@ -237,10 +302,10 @@ export default function App() {
                     if (!pos) return [];
                     return [pos, Cesium.Cartesian3.fromDegrees(target.lon, target.lat, 0)];
                   }, false),
-                  width: 2.0,
+                  width: 2.2,
                   material: new Cesium.PolylineGlowMaterialProperty({
                     glowPower: 0.2,
-                    color: color.withAlpha(0.8),
+                    color: color.withAlpha(0.85),
                   }),
                   arcType: Cesium.ArcType.GEODESIC,
                 },
